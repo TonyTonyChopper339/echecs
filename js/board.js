@@ -263,7 +263,9 @@ export class Board {
     e.preventDefault();
     const rect = this.el.getBoundingClientRect();
     const s = rect.width / 8;
-    d.el.style.transform = `translate(${e.clientX - rect.left - s / 2}px, ${e.clientY - rect.top - s / 2}px)`;
+    // Le centre de la pièce suit exactement le curseur ; l'agrandissement se
+    // fait autour de la pièce elle-même (scale après translate).
+    d.el.style.transform = `translate(${e.clientX - rect.left - s / 2}px, ${e.clientY - rect.top - s / 2}px) scale(1.12)`;
     const h = this._sqFromPoint(e.clientX, e.clientY);
     if (h !== this.hover) {
       this.hover = h;
