@@ -7,8 +7,7 @@ Une petite appli web de problèmes d'échecs, sans fin. La difficulté suit le n
 - **Profils** : chacun a son avatar, son niveau, sa série, son historique et ses statistiques. Tout est enregistré dans le navigateur de l'appareil.
 - **Aides** : indice en deux temps (la pièce à jouer, puis la case d'arrivée), solution animée, possibilité de rejouer un problème pour s'entraîner.
 - Fonctionne sur ordinateur, tablette et téléphone (clic ou glisser-déposer).
-- **Mode Sprint** : résoudre un maximum de problèmes en 1, 3 ou 5 minutes, de plus en plus difficiles. Une erreur coûte 10 secondes, 5 réussites d'affilée en rapportent 3. Un record par durée, et aucun effet sur le classement.
-- **Sprint illimité** : pas de chrono, 3 vies ; la 3e erreur termine le sprint.
+- **Sprint** (règles du Puzzle Rush de Chess.com) : 3 min, 5 min ou Survie (sans chrono). Les problèmes commencent très faciles et durcissent à chaque fois, avec la même progression pour tout le monde ; 3 erreurs et c'est fini. Un record par mode, sans effet sur le classement.
 - **Confort de jeu** : prémoves, flèches et cases colorées au clic droit (façon Chess.com), flèches ◀ ▶ (ou touches du clavier) pour revoir les coups, passage automatique au problème suivant.
 - **Personnalisation** : 12 couleurs d'échiquier, 9 jeux de pièces, 7 sons de pièces.
 - **Analyse Stockfish** : à la fin d'un problème, bouton « Analyser » : barre d'évaluation, flèches des meilleurs coups, 3 meilleures suites ; on peut jouer des coups pour explorer. Le moteur tourne dans le navigateur.
