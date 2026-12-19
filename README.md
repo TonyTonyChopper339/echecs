@@ -11,6 +11,7 @@ Une petite appli web de problèmes d'échecs, sans fin. La difficulté suit le n
 - **Sprint illimité** : pas de chrono, 3 vies ; la 3e erreur termine le sprint.
 - **Confort de jeu** : prémoves, flèches et cases colorées au clic droit (façon Chess.com), flèches ◀ ▶ (ou touches du clavier) pour revoir les coups, passage automatique au problème suivant.
 - **Personnalisation** : 12 couleurs d'échiquier, 9 jeux de pièces, 7 sons de pièces.
+- **Analyse Stockfish** : à la fin d'un problème, bouton « Analyser » : barre d'évaluation, flèches des meilleurs coups, 3 meilleures suites ; on peut jouer des coups pour explorer. Le moteur tourne dans le navigateur.
 - **Défis du jour** : 3 défis tirés au sort chaque jour pour chaque joueur (résoudre N problèmes, trouver des mats, faire une série, marquer N points en sprint…).
 - **Trophées** : 32 trophées à débloquer (problèmes résolus, séries, rangs, thèmes, régularité, sprint…), avec une barre de progression pour chacun.
 
@@ -53,7 +54,8 @@ Ensuite, ouvre http://localhost:8000 dans ton navigateur.
 | `js/trophies.js` | Liste des trophées et conditions |
 | `js/challenges.js` | Défis du jour |
 | `js/storage.js` | Enregistrement des profils (le seul fichier à réécrire pour passer à de vrais comptes en ligne) |
-| `js/sound.js` | Petits sons |
+| `js/sound.js` | Sons |
+| `js/engine.js` | Analyse Stockfish |
 | `js/vendor/chess.js` | Règles des échecs (bibliothèque chess.js) |
 
 Pour déboguer, ajoute `?debug` à l'adresse : l'état de l'appli est alors accessible depuis la console via `window.__echecs`.
@@ -61,6 +63,7 @@ Pour déboguer, ajoute `?debug` à l'adresse : l'état de l'appli est alors acce
 ## Crédits et licences
 
 - Problèmes : [base de problèmes de Lichess](https://database.lichess.org/#puzzles), domaine public (CC0). Chargés via l'API publique de lichess.org.
+- Moteur d'analyse : [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19 « lite », licence GPLv3 (voir `js/vendor/stockfish/COPYING-GPL3.txt`).
 - Règles des échecs : [chess.js](https://github.com/jhlywa/chess.js), licence BSD-2 (voir `js/vendor/chess.js.LICENSE.txt`).
 - Pièces : jeu « cburnett » de Colin M.L. Burnett (GPLv2+) et 8 autres jeux sous licence libre (GPL, Apache, MIT, CC BY, CC0) : détail dans `img/sets/CREDITS.md`.
 - Sons des pièces : « SFX Kit » de Wyzowl (https://github.com/wyzowl/sfx-kit), domaine public (CC0), voir `sounds/LICENSE-CC0.txt`.
