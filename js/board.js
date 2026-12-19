@@ -8,9 +8,20 @@ function pieceUrl(code) {
   return `img/pieces/${code}.svg`;
 }
 
-// Couleurs des flèches (comme sur Lichess) : vert, Maj = rouge,
-// Alt ou Ctrl = bleu, Maj + Alt = jaune.
-const BRUSHES = { green: '#15781b', red: '#882020', blue: '#003088', yellow: '#e68f00' };
+// Flèches et cases surlignées au clic droit, façon Chess.com.
+// Sans touche : flèche orange / case rouge. Maj : vert. Ctrl (ou Cmd) : rouge. Alt : bleu.
+const ARROW_COLORS = { main: '#ffaa00', green: '#9fcf3f', red: '#f2543d', blue: '#48c1f9' };
+const SQUARE_COLORS = {
+  main: 'rgba(235, 97, 80, .8)',
+  green: 'rgba(172, 206, 89, .8)',
+  red: 'rgba(235, 97, 80, .8)',
+  blue: 'rgba(82, 176, 220, .8)',
+};
+// Dimensions en centièmes de case.
+const SHAFT = 22; // épaisseur du trait
+const HEAD_W = 50; // largeur de la pointe
+const HEAD_L = 42; // longueur de la pointe
+const TAIL_OFFSET = 18; // la flèche part un peu après le centre de la case de départ
 
 function dist(a, b) {
   return Math.hypot(a.charCodeAt(0) - b.charCodeAt(0), +a[1] - +b[1]);
@@ -41,10 +52,7 @@ export class Board {
       <div class="cb-squares">${'<i></i>'.repeat(64)}</div>
       <div class="cb-marks"></div>
       <div class="cb-pieces"></div>
-      <svg class="cb-shapes" viewBox="0 0 800 800">
-        <defs>${Object.entries(BRUSHES).map(([k, c]) => `<marker id="cb-ah-${k}" orient="auto" markerWidth="4" markerHeight="4" refX="2.05" refY="2"><path d="M0,0 V4 L3,2 Z" fill="${c}"/></marker>`).join('')}</defs>
-        <g></g>
-      </svg>
+      <svg class="cb-shapes" viewBox="0 0 800 800"><g></g></svg>
       <div class="cb-coords"></div>
       <div class="cb-promo" hidden></div>`;
     this.shapesEl = el.querySelector('.cb-shapes g');
@@ -242,6 +250,11 @@ export class Board {
       out.push(`<i class="${cls}" style="transform:translate(${x * 100}%,${y * 100}%)"></i>`);
     };
     if (this.lastMove) for (const sq of this.lastMove) add(sq, 'last');
+    for (const sh of this.drawing ? [...this.shapes, this.drawing] : this.shapes) {
+      if (sh.from !== sh.to) continue;
+      const [x, y] = this._xy(sh.from);
+      out.push(`<i style="transform:translate(${x * 100}%,${y * 100}%);background:${SQUARE_COLORS[sh.brush]}"></i>`);
+    }
     if (this.checkSq) add(this.checkSq, 'check');
     for (const sq of this.hints) add(sq, 'hint');
     if (this.premove) for (const sq of this.premove) add(sq, 'premove');
@@ -256,26 +269,68 @@ export class Board {
   }
 
   _renderShapes() {
+    const list = this.drawing ? [...this.shapes, this.drawing] : this.shapes;
+    this.shapesEl.innerHTML = list
+      .filter((sh) => sh.from !== sh.to)
+      .map((sh) => {
+        const polys = this._arrow(sh.from, sh.to)
+          .map((pts) => `<polygon points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}"/>`)
+          .join('');
+        // Opacité sur le groupe : les morceaux d'une flèche en L ne se superposent pas visiblement.
+        return `<g fill="${ARROW_COLORS[sh.brush]}" opacity="${sh === this.drawing ? 0.6 : 0.8}">${polys}</g>`;
+      })
+      .join('');
+    this._renderMarks(); // les cases surlignées sont dessinées sous les pièces
+  }
+
+  // Renvoie les polygones d'une flèche. Pour un saut de cavalier, la flèche
+  // fait un L : d'abord la grande branche (2 cases), puis la petite.
+  _arrow(from, to) {
     const center = (sq) => {
       const [x, y] = this._xy(sq);
       return [x * 100 + 50, y * 100 + 50];
     };
-    const list = this.drawing ? [...this.shapes, this.drawing] : this.shapes;
-    this.shapesEl.innerHTML = list
-      .map((sh) => {
-        const c = BRUSHES[sh.brush];
-        const [x1, y1] = center(sh.from);
-        if (sh.from === sh.to) {
-          return `<circle cx="${x1}" cy="${y1}" r="46" fill="none" stroke="${c}" stroke-width="7" opacity="${sh === this.drawing ? 0.6 : 0.85}"/>`;
-        }
-        let [x2, y2] = center(sh.to);
-        const len = Math.hypot(x2 - x1, y2 - y1);
-        // On raccourcit la ligne pour que la pointe arrive au centre de la case.
-        x2 -= ((x2 - x1) / len) * 22;
-        y2 -= ((y2 - y1) / len) * 22;
-        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="15" stroke-linecap="round" marker-end="url(#cb-ah-${sh.brush})" opacity="${sh === this.drawing ? 0.6 : 0.8}"/>`;
-      })
-      .join('');
+    const [ax, ay] = center(from);
+    const [bx, by] = center(to);
+    const fx = Math.abs(bx - ax) / 100;
+    const fy = Math.abs(by - ay) / 100;
+    const knight = (fx === 1 && fy === 2) || (fx === 2 && fy === 1);
+    if (!knight) return [this._straight(ax, ay, bx, by, TAIL_OFFSET, true)];
+    const [cx, cy] = fx > fy ? [bx, ay] : [ax, by];
+    return [
+      // 1re branche, prolongée d'une demi-épaisseur pour remplir le coin
+      this._straight(ax, ay, cx, cy, TAIL_OFFSET, false, SHAFT / 2),
+      // 2e branche, avec la pointe
+      this._straight(cx, cy, bx, by, -SHAFT / 2, true),
+    ];
+  }
+
+  _straight(x1, y1, x2, y2, startOff, head, endExt = 0) {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const ux = (x2 - x1) / len;
+    const uy = (y2 - y1) / len;
+    const nx = -uy;
+    const ny = ux;
+    const h = SHAFT / 2;
+    const sx = x1 + ux * startOff;
+    const sy = y1 + uy * startOff;
+    if (!head) {
+      const ex = x2 + ux * endExt;
+      const ey = y2 + uy * endExt;
+      return [[sx + nx * h, sy + ny * h], [ex + nx * h, ey + ny * h], [ex - nx * h, ey - ny * h], [sx - nx * h, sy - ny * h]];
+    }
+    const hx = x2 - ux * HEAD_L;
+    const hy = y2 - uy * HEAD_L;
+    const H = HEAD_W / 2;
+    return [
+      [sx + nx * h, sy + ny * h],
+      [hx + nx * h, hy + ny * h],
+      [hx + nx * H, hy + ny * H],
+      [x2, y2],
+      [hx - nx * H, hy - ny * H],
+      [hx - nx * h, hy - ny * h],
+      [sx - nx * h, sy - ny * h],
+    ];
   }
 
   _renderCoords() {
@@ -362,10 +417,10 @@ export class Board {
   }
 
   _brush(e) {
-    if (e.shiftKey && (e.altKey || e.ctrlKey || e.metaKey)) return 'yellow';
-    if (e.shiftKey) return 'red';
-    if (e.altKey || e.ctrlKey || e.metaKey) return 'blue';
-    return 'green';
+    if (e.shiftKey) return 'green';
+    if (e.ctrlKey || e.metaKey) return 'red';
+    if (e.altKey) return 'blue';
+    return 'main';
   }
 
   _bind() {
