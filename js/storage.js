@@ -1,0 +1,121 @@
+// Stockage des profils dans le navigateur (localStorage).
+// Tout l'accès aux données passe par ce fichier : pour passer plus tard à de
+// vrais comptes en ligne (Firebase, Supabase…), il suffira de réécrire ces
+// fonctions sans toucher au reste de l'appli.
+
+const KEY = 'echecs.profils.v1';
+const CACHE_KEY = 'echecs.cache.v1';
+const MAX_SEEN = 4000;
+const MAX_HISTORY = 300;
+const MAX_RATING_POINTS = 400;
+
+function safeGet(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function safeSet(key, value) {
+  try { localStorage.setItem(key, value); return true; } catch { return false; }
+}
+
+function emptyData() {
+  return { version: 1, currentId: null, profiles: [] };
+}
+
+export function load() {
+  const raw = safeGet(KEY);
+  if (!raw) return emptyData();
+  try {
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.profiles)) return emptyData();
+    data.profiles = data.profiles.map(normalizeProfile).filter(Boolean);
+    return data;
+  } catch {
+    return emptyData();
+  }
+}
+
+export function save(data) {
+  for (const p of data.profiles) trimProfile(p);
+  return safeSet(KEY, JSON.stringify(data));
+}
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+export function newProfile({ name, avatar, rating }) {
+  return normalizeProfile({
+    id: uid(),
+    name,
+    avatar,
+    createdAt: Date.now(),
+    rating,
+    startRating: rating,
+    peakRating: rating,
+  });
+}
+
+// Complète un profil avec les valeurs par défaut (utile après un import ou une
+// mise à jour de l'appli qui ajoute des champs).
+export function normalizeProfile(p) {
+  if (!p || typeof p !== 'object' || !p.id || !p.name) return null;
+  const rating = Number.isFinite(p.rating) ? p.rating : 1000;
+  return {
+    id: String(p.id),
+    name: String(p.name).slice(0, 24),
+    avatar: typeof p.avatar === 'string' ? p.avatar : '🦊',
+    createdAt: p.createdAt || Date.now(),
+    rating,
+    startRating: Number.isFinite(p.startRating) ? p.startRating : rating,
+    peakRating: Math.max(Number.isFinite(p.peakRating) ? p.peakRating : rating, rating),
+    games: p.games | 0,
+    wins: p.wins | 0,
+    losses: p.losses | 0,
+    helped: p.helped | 0,
+    streak: p.streak | 0,
+    bestStreak: p.bestStreak | 0,
+    history: Array.isArray(p.history) ? p.history : [],
+    ratingHistory: Array.isArray(p.ratingHistory) && p.ratingHistory.length ? p.ratingHistory : [rating],
+    seen: Array.isArray(p.seen) ? p.seen : [],
+    settings: {
+      sound: p.settings?.sound !== false,
+      autoNext: !!p.settings?.autoNext,
+      boardTheme: p.settings?.boardTheme || 'bois',
+    },
+  };
+}
+
+function trimProfile(p) {
+  if (p.seen.length > MAX_SEEN) p.seen = p.seen.slice(-MAX_SEEN);
+  if (p.history.length > MAX_HISTORY) p.history = p.history.slice(0, MAX_HISTORY);
+  if (p.ratingHistory.length > MAX_RATING_POINTS) p.ratingHistory = p.ratingHistory.slice(-MAX_RATING_POINTS);
+}
+
+// --- Export / import d'un profil (pour le changer d'appareil) ---
+
+export function exportProfile(profile) {
+  const payload = { type: 'echecs-profil', version: 1, exportedAt: new Date().toISOString(), profile };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseImport(text) {
+  const obj = JSON.parse(text);
+  const raw = obj?.type === 'echecs-profil' ? obj.profile : obj;
+  const profile = normalizeProfile(raw);
+  if (!profile) throw new Error('Fichier de profil invalide');
+  return profile;
+}
+
+// --- Cache des problèmes téléchargés (partagé entre profils) ---
+
+export function loadCache() {
+  try { return JSON.parse(safeGet(CACHE_KEY)) || {}; } catch { return {}; }
+}
+
+export function saveCache(cache) {
+  // On évite de remplir le stockage : 150 problèmes max par catégorie.
+  for (const k of Object.keys(cache)) {
+    if (!Array.isArray(cache[k]) || cache[k].length === 0) delete cache[k];
+    else if (cache[k].length > 150) cache[k] = cache[k].slice(-150);
+  }
+  safeSet(CACHE_KEY, JSON.stringify(cache));
+}

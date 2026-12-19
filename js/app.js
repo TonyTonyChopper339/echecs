@@ -1,0 +1,819 @@
+import { Chess } from './vendor/chess.js';
+import { Board } from './board.js';
+import * as store from './storage.js';
+import * as R from './rating.js';
+import { PuzzleSource, themeNames, mateIn } from './puzzles.js';
+import { sfx } from './sound.js';
+
+const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦉', '🐯', '🐨', '🐧', '🦄', '🐲', '🐻', '🐰', '🚀', '⭐', '👑'];
+const BOARD_THEMES = [
+  { key: 'bois', label: 'Bois', light: '#f0d9b5', dark: '#b58863' },
+  { key: 'bleu', label: 'Bleu', light: '#dee3e6', dark: '#8ca2ad' },
+  { key: 'vert', label: 'Vert', light: '#ebecd0', dark: '#739552' },
+  { key: 'violet', label: 'Violet', light: '#e8e1f2', dark: '#9a84b8' },
+];
+
+const ICON = {
+  download: '<svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" class="ico"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  check: '<svg viewBox="0 0 24 24" class="ico"><path d="M5 12l5 5 9-10"/></svg>',
+  cross: '<svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  bulb: '<svg viewBox="0 0 24 24" class="ico"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z"/></svg>',
+  ext: '<svg viewBox="0 0 24 24" class="ico small"><path d="M14 4h6v6m0-6L10 14M18 14v6H4V6h6"/></svg>',
+};
+
+const $ = (s, root = document) => root.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const hue = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 7);
+const uciMove = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), ...(u[4] ? { promotion: u[4] } : {}) });
+
+let data = store.load();
+let me = null;
+const source = new PuzzleSource();
+
+function save() {
+  store.save(data);
+}
+
+function avatarHtml(avatar, cls = '') {
+  return `<span class="avatar ${cls}" style="--hue:${hue(avatar)}">${esc(avatar)}</span>`;
+}
+
+function show(screen) {
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== 'screen-' + screen;
+  window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Fenêtres et notifications
+// ---------------------------------------------------------------------------
+
+function modal(html, { wide = false } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-backdrop';
+  wrap.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
+  $('#modal-root').appendChild(wrap);
+  requestAnimationFrame(() => wrap.classList.add('open'));
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  function close() {
+    document.removeEventListener('keydown', onKey);
+    wrap.classList.remove('open');
+    setTimeout(() => wrap.remove(), 180);
+  }
+  wrap.addEventListener('click', (e) => {
+    if (e.target === wrap || e.target.closest('[data-close]')) close();
+  });
+  document.addEventListener('keydown', onKey);
+  return { el: wrap, close };
+}
+
+function confirmBox(title, text, okLabel = 'Confirmer', danger = false) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const m = modal(`
+      <h2>${title}</h2>
+      <p class="modal-text">${text}</p>
+      <div class="modal-actions">
+        <button class="btn ghost" data-close>Annuler</button>
+        <button class="btn ${danger ? 'danger' : 'primary'}" data-ok>${okLabel}</button>
+      </div>`);
+    $('[data-ok]', m.el).addEventListener('click', () => { answered = true; resolve(true); m.close(); });
+    const obs = new MutationObserver(() => {
+      if (!m.el.isConnected) { obs.disconnect(); if (!answered) resolve(false); }
+    });
+    obs.observe($('#modal-root'), { childList: true });
+  });
+}
+
+function toast(html, kind = '') {
+  const t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.innerHTML = html;
+  $('#toast-root').appendChild(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  setTimeout(() => {
+    t.classList.remove('show');
+    setTimeout(() => t.remove(), 300);
+  }, 3200);
+}
+
+function confetti() {
+  const box = document.createElement('div');
+  box.className = 'confetti';
+  const colors = ['#f6c344', '#7fb24a', '#4fa3e0', '#e0614f', '#b27fe0'];
+  for (let i = 0; i < 70; i++) {
+    const c = document.createElement('i');
+    c.style.left = Math.random() * 100 + '%';
+    c.style.background = pick(colors);
+    c.style.animationDelay = Math.random() * 0.4 + 's';
+    c.style.animationDuration = 1.4 + Math.random() * 1.2 + 's';
+    c.style.setProperty('--x', (Math.random() * 2 - 1) * 120 + 'px');
+    c.style.setProperty('--r', Math.random() * 720 + 'deg');
+    box.appendChild(c);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 3000);
+}
+
+// ---------------------------------------------------------------------------
+// Écran des profils
+// ---------------------------------------------------------------------------
+
+function renderProfiles() {
+  const list = $('#profile-list');
+  list.innerHTML =
+    data.profiles
+      .map((p) => {
+        const t = R.title(p.rating);
+        return `
+        <div class="profile-card" data-id="${esc(p.id)}">
+          <button class="profile-main" data-act="open">
+            ${avatarHtml(p.avatar, 'big')}
+            <span class="pname">${esc(p.name)}</span>
+            <span class="plevel"><img src="img/pieces/w${t.icon}.svg" alt="">${t.name} · niveau ${R.level(p.rating)}</span>
+            <span class="prating">${p.rating} points · ${p.games} problème${p.games > 1 ? 's' : ''}</span>
+          </button>
+          <div class="profile-tools">
+            <button class="icon-btn" data-act="export" title="Exporter ce profil (pour l'utiliser sur un autre appareil)" aria-label="Exporter">${ICON.download}</button>
+            <button class="icon-btn" data-act="delete" title="Supprimer ce profil" aria-label="Supprimer">${ICON.trash}</button>
+          </div>
+        </div>`;
+      })
+      .join('') +
+    `<button class="profile-card add" data-act="new">
+       <span class="plus">+</span>
+       <span class="pname">Nouveau joueur</span>
+     </button>`;
+}
+
+$('#profile-list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  if (act === 'new') return openNewProfile();
+  const id = btn.closest('.profile-card')?.dataset.id;
+  const p = data.profiles.find((x) => x.id === id);
+  if (!p) return;
+  if (act === 'open') openProfile(p.id);
+  if (act === 'export') exportProfile(p);
+  if (act === 'delete') {
+    const ok = await confirmBox('Supprimer ce profil ?', `Toute la progression de <b>${esc(p.name)}</b> sera effacée de cet appareil. Pense à l'exporter d'abord si tu veux la garder.`, 'Supprimer', true);
+    if (!ok) return;
+    data.profiles = data.profiles.filter((x) => x.id !== id);
+    if (data.currentId === id) data.currentId = null;
+    save();
+    renderProfiles();
+  }
+});
+
+function openNewProfile() {
+  let avatar = AVATARS.find((a) => !data.profiles.some((p) => p.avatar === a)) || AVATARS[0];
+  let startIdx = -1;
+  const m = modal(`
+    <h2>Nouveau joueur</h2>
+    <label class="field">
+      <span>Prénom ou pseudo</span>
+      <input id="np-name" maxlength="20" autocomplete="off" placeholder="Ex. : Léa">
+    </label>
+    <div class="field">
+      <span>Avatar</span>
+      <div class="avatar-grid">${AVATARS.map((a) => `<button type="button" class="avatar-pick ${a === avatar ? 'on' : ''}" data-a="${a}">${avatarHtml(a)}</button>`).join('')}</div>
+    </div>
+    <div class="field">
+      <span>Ton niveau aux échecs</span>
+      <div class="level-grid">${R.START_LEVELS.map((l, i) => `<button type="button" class="level-pick" data-i="${i}"><b>${l.label}</b><small>${l.sub}</small></button>`).join('')}</div>
+    </div>
+    <p class="hint-text">Pas d'inquiétude : la difficulté s'ajuste toute seule après quelques problèmes.</p>
+    <p class="form-error" id="np-error"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" data-close>Annuler</button>
+      <button class="btn primary" id="np-ok">C'est parti !</button>
+    </div>`);
+  const el = m.el;
+  setTimeout(() => $('#np-name', el).focus(), 50);
+  $('.avatar-grid', el).addEventListener('click', (e) => {
+    const b = e.target.closest('.avatar-pick');
+    if (!b) return;
+    avatar = b.dataset.a;
+    el.querySelectorAll('.avatar-pick').forEach((x) => x.classList.toggle('on', x === b));
+  });
+  $('.level-grid', el).addEventListener('click', (e) => {
+    const b = e.target.closest('.level-pick');
+    if (!b) return;
+    startIdx = +b.dataset.i;
+    el.querySelectorAll('.level-pick').forEach((x) => x.classList.toggle('on', x === b));
+  });
+  const submit = () => {
+    const name = $('#np-name', el).value.trim();
+    const err = $('#np-error', el);
+    if (!name) { err.textContent = 'Choisis un prénom ou un pseudo.'; return; }
+    if (startIdx < 0) { err.textContent = 'Indique ton niveau (tu pourras progresser ensuite).'; return; }
+    const p = store.newProfile({ name, avatar, rating: R.START_LEVELS[startIdx].rating });
+    data.profiles.push(p);
+    save();
+    m.close();
+    openProfile(p.id);
+  };
+  $('#np-ok', el).addEventListener('click', submit);
+  $('#np-name', el).addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+}
+
+function exportProfile(p) {
+  const blob = new Blob([store.exportProfile(p)], { type: 'application/json' });
+  const a = document.createElement('a');
+  const slug = p.name.normalize('NFD').replace(/[^\w-]+/g, '-').replace(/-+/g, '-').toLowerCase();
+  a.href = URL.createObjectURL(blob);
+  a.download = `profil-echecs-${slug || 'joueur'}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`Profil de <b>${esc(p.name)}</b> exporté. Ouvre ce fichier avec « Importer un profil » sur l'autre appareil.`);
+}
+
+$('#btn-import').addEventListener('click', () => $('#import-file').click());
+$('#import-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let p;
+  try {
+    p = store.parseImport(await file.text());
+  } catch {
+    toast("Ce fichier n'est pas un profil valide.", 'bad');
+    return;
+  }
+  const i = data.profiles.findIndex((x) => x.id === p.id);
+  if (i >= 0) {
+    const ok = await confirmBox('Remplacer le profil ?', `Le profil <b>${esc(data.profiles[i].name)}</b> existe déjà sur cet appareil. Le remplacer par la version importée (${p.rating} points, ${p.games} problèmes) ?`, 'Remplacer');
+    if (!ok) return;
+    data.profiles[i] = p;
+  } else data.profiles.push(p);
+  save();
+  renderProfiles();
+  toast(`Profil <b>${esc(p.name)}</b> importé !`, 'good');
+});
+
+function openProfile(id) {
+  me = data.profiles.find((p) => p.id === id);
+  if (!me) return;
+  data.currentId = id;
+  save();
+  applySettings();
+  show('train');
+  renderHeader();
+  renderRecent();
+  game.next();
+}
+
+function goProfiles() {
+  game.stop();
+  me = null;
+  renderProfiles();
+  show('profiles');
+}
+
+// ---------------------------------------------------------------------------
+// En-tête, réglages, statistiques
+// ---------------------------------------------------------------------------
+
+function applySettings() {
+  sfx.enabled = me.settings.sound;
+  const t = BOARD_THEMES.find((x) => x.key === me.settings.boardTheme) || BOARD_THEMES[0];
+  document.documentElement.style.setProperty('--sq-light', t.light);
+  document.documentElement.style.setProperty('--sq-dark', t.dark);
+}
+
+let deltaTimer = 0;
+function renderHeader(delta) {
+  $('#me-avatar').outerHTML = avatarHtml(me.avatar).replace('class="avatar ', 'id="me-avatar" class="avatar ');
+  $('#me-name').textContent = me.name;
+  const t = R.title(me.rating);
+  const lv = R.level(me.rating);
+  $('#level-icon').src = `img/pieces/w${t.icon}.svg`;
+  $('#level-num').textContent = lv;
+  $('#level-num2').textContent = lv;
+  $('#level-title').textContent = t.name;
+  $('#level-bar').style.width = Math.round(R.levelProgress(me.rating) * 100) + '%';
+  $('#stat-rating').textContent = me.rating;
+  $('#stat-streak').textContent = me.streak;
+  $('.stat.streak').classList.toggle('hot', me.streak >= 3);
+  const d = $('#rating-delta');
+  if (delta) {
+    d.textContent = (delta > 0 ? '+' : '') + delta;
+    d.className = 'delta show ' + (delta > 0 ? 'up' : 'down');
+    clearTimeout(deltaTimer);
+    deltaTimer = setTimeout(() => (d.className = 'delta'), 2200);
+  }
+}
+
+function resultIcon(res) {
+  return res === 'win' ? ICON.check : res === 'help' ? ICON.bulb : ICON.cross;
+}
+const RES_LABEL = { win: 'Réussi', loss: 'Raté', help: 'Avec indice' };
+
+function renderRecent() {
+  const items = me.history.slice(0, 14);
+  $('#recent').innerHTML = items.length
+    ? items
+        .map((h) => `<a class="chip ${h.res}" href="https://lichess.org/training/${esc(h.id)}" target="_blank" rel="noopener" title="${RES_LABEL[h.res]} · problème classé ${h.r}${h.d ? ` · ${h.d > 0 ? '+' : ''}${h.d} points` : ''}">${resultIcon(h.res)}</a>`)
+        .join('')
+    : `<p class="empty">Tes résultats apparaîtront ici.</p>`;
+}
+
+function ratingChart(points) {
+  const W = 560, H = 170, P = 28;
+  if (points.length < 2) return `<p class="empty">Le graphique apparaîtra après quelques problèmes.</p>`;
+  const min = Math.min(...points), max = Math.max(...points);
+  const lo = Math.floor((min - 20) / 50) * 50, hi = Math.ceil((max + 20) / 50) * 50;
+  const x = (i) => P + (i / (points.length - 1)) * (W - P - 8);
+  const y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 8 - 22);
+  const line = points.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const area = `${x(0)},${H - 22} ${line} ${x(points.length - 1)},${H - 22}`;
+  const ticks = [lo, Math.round((lo + hi) / 2), hi];
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Évolution des points">
+    ${ticks.map((t) => `<line x1="${P}" x2="${W - 8}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${P - 6}" y="${y(t) + 4}" class="axis" text-anchor="end">${t}</text>`).join('')}
+    <polygon points="${area}" class="area"/>
+    <polyline points="${line}" class="line"/>
+    <circle cx="${x(points.length - 1)}" cy="${y(points.at(-1))}" r="4" class="dot"/>
+    <text x="${P}" y="${H - 4}" class="axis">début</text>
+    <text x="${W - 8}" y="${H - 4}" class="axis" text-anchor="end">maintenant</text>
+  </svg>`;
+}
+
+function openStats() {
+  const played = me.games;
+  const rate = played ? Math.round((me.wins / played) * 100) : 0;
+  const t = R.title(me.rating);
+  const hist = me.history.slice(0, 40);
+  modal(
+    `<div class="modal-head">
+       ${avatarHtml(me.avatar, 'big')}
+       <div><h2>${esc(me.name)}</h2><p class="muted">${t.name} · niveau ${R.level(me.rating)}</p></div>
+       <button class="icon-btn" data-close aria-label="Fermer">${ICON.cross}</button>
+     </div>
+     <div class="stats-grid">
+       <div><b>${me.rating}</b><small>points</small></div>
+       <div><b>${me.peakRating}</b><small>record</small></div>
+       <div><b>${played}</b><small>problèmes</small></div>
+       <div><b>${rate}%</b><small>réussis du 1er coup</small></div>
+       <div><b>${me.streak}</b><small>série actuelle</small></div>
+       <div><b>${me.bestStreak}</b><small>meilleure série</small></div>
+     </div>
+     <h3 class="sub-title">Évolution</h3>
+     ${ratingChart(me.ratingHistory)}
+     <h3 class="sub-title">Historique</h3>
+     ${hist.length ? `<ul class="history">${hist
+       .map((h) => `<li class="${h.res}">
+          <span class="hres">${resultIcon(h.res)}</span>
+          <span class="hmain"><b>Problème classé ${h.r}</b><small>${esc(themeNames(h.th || []).slice(0, 3).join(' · ') || '—')}</small></span>
+          <span class="hdelta ${h.d > 0 ? 'up' : h.d < 0 ? 'down' : ''}">${h.d > 0 ? '+' : ''}${h.d || '±0'}</span>
+          <a href="https://lichess.org/training/${esc(h.id)}" target="_blank" rel="noopener" class="icon-btn" title="Revoir sur Lichess">${ICON.ext}</a>
+        </li>`)
+       .join('')}</ul>` : '<p class="empty">Aucun problème pour l\'instant.</p>'}`,
+    { wide: true }
+  );
+}
+
+function openSettings() {
+  const s = me.settings;
+  const m = modal(`
+    <div class="modal-head">
+      <h2>Réglages</h2>
+      <button class="icon-btn" data-close aria-label="Fermer">${ICON.cross}</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}><span>Sons</span></label>
+    <label class="toggle"><input type="checkbox" id="set-auto" ${s.autoNext ? 'checked' : ''}><span>Passer au problème suivant automatiquement après une réussite</span></label>
+    <div class="field">
+      <span>Couleurs de l'échiquier</span>
+      <div class="theme-grid">${BOARD_THEMES.map((t) => `<button type="button" class="theme-pick ${t.key === s.boardTheme ? 'on' : ''}" data-k="${t.key}"><span class="sw" style="--l:${t.light};--d:${t.dark}"></span>${t.label}</button>`).join('')}</div>
+    </div>
+    <div class="settings-actions">
+      <button class="btn" id="set-export">${ICON.download} Exporter mon profil</button>
+      <button class="btn" id="set-switch">Changer de joueur</button>
+    </div>
+  `);
+  const el = m.el;
+  $('#set-sound', el).addEventListener('change', (e) => { s.sound = e.target.checked; save(); applySettings(); });
+  $('#set-auto', el).addEventListener('change', (e) => { s.autoNext = e.target.checked; save(); });
+  $('.theme-grid', el).addEventListener('click', (e) => {
+    const b = e.target.closest('.theme-pick');
+    if (!b) return;
+    s.boardTheme = b.dataset.k;
+    el.querySelectorAll('.theme-pick').forEach((x) => x.classList.toggle('on', x === b));
+    save();
+    applySettings();
+  });
+  $('#set-export', el).addEventListener('click', () => exportProfile(me));
+  $('#set-switch', el).addEventListener('click', () => { m.close(); goProfiles(); });
+}
+
+$('#btn-switch').addEventListener('click', goProfiles);
+$('#btn-settings').addEventListener('click', openSettings);
+$('#btn-stats').addEventListener('click', openStats);
+$('#level-box').addEventListener('click', openStats);
+
+// ---------------------------------------------------------------------------
+// Déroulement d'un problème
+// ---------------------------------------------------------------------------
+
+const board = new Board($('#board'), { onMove: (f, t, p) => game.userMove(f, t, p) });
+board.setPosition(new Chess(), false);
+
+const game = {
+  token: 0,
+  puzzle: null,
+  chess: null,
+  step: 0,
+  color: 'w',
+  state: 'idle', // loading | intro | play | wait | replay | done | error
+  failed: false,
+  hinted: false,
+  hintLevel: 0,
+  recorded: false,
+  practice: false,
+  lastDelta: 0,
+  retryTimer: 0,
+
+  stop() {
+    this.token++;
+    clearInterval(this.retryTimer);
+    this.state = 'idle';
+    board.setMovable(null);
+  },
+
+  async next(attempt = 0) {
+    if (!me) return;
+    const tok = ++this.token;
+    clearInterval(this.retryTimer);
+    this.state = 'loading';
+    this.updateButtons();
+    board.setMovable(null);
+    board.setHints([]);
+    const slow = setTimeout(() => tok === this.token && this.overlay('<div class="spinner"></div><p>Chargement d\'un problème…</p>'), 250);
+    let p;
+    try {
+      p = await source.next(me);
+    } catch (e) {
+      clearTimeout(slow);
+      if (tok === this.token) this.showError(e);
+      return;
+    }
+    clearTimeout(slow);
+    if (tok !== this.token) return;
+    if (!this.load(p)) {
+      me.seen.push(p.id);
+      save();
+      if (attempt < 5) return this.next(attempt + 1);
+      this.showError(new Error('Problème illisible'));
+    }
+  },
+
+  load(p, practice = false) {
+    let chess, last;
+    try {
+      chess = new Chess();
+      const moves = p.pgn.trim().split(/\s+/);
+      for (let i = 0; i < moves.length - 1; i++) chess.move(moves[i]);
+      last = moves[moves.length - 1];
+      // On vérifie que toute la solution est jouable avant d'afficher le problème.
+      const check = new Chess(chess.fen());
+      check.move(last);
+      for (const u of p.solution) check.move(uciMove(u));
+    } catch {
+      return false;
+    }
+    const tok = this.token;
+    this.puzzle = p;
+    this.chess = chess;
+    this.step = 0;
+    this.failed = false;
+    this.hinted = false;
+    this.hintLevel = 0;
+    this.practice = practice;
+    this.recorded = practice;
+    this.color = chess.turn() === 'w' ? 'b' : 'w'; // le joueur répond au dernier coup de la partie
+    if (!practice) {
+      me.seen.push(p.id);
+      save();
+    }
+    this.overlay(null);
+    board.setMovable(null);
+    board.setHints([]);
+    board.setOrientation(this.color === 'w' ? 'white' : 'black');
+    board.setPosition(chess, false);
+    board.setLastMove(null);
+    this.state = 'intro';
+    this.renderStatus();
+    this.feedback('', '');
+    this.updateButtons();
+    setTimeout(() => {
+      if (tok !== this.token) return;
+      const mv = this.chess.move(last);
+      board.setPosition(this.chess);
+      board.setLastMove(mv.from, mv.to);
+      sfx.play(mv.captured ? 'capture' : 'move');
+      this.state = 'play';
+      this.enable();
+      this.updateButtons();
+    }, 650);
+    source.prefetch(me);
+    return true;
+  },
+
+  enable() {
+    const dests = new Map();
+    for (const m of this.chess.moves({ verbose: true })) {
+      if (!dests.has(m.from)) dests.set(m.from, []);
+      if (!dests.get(m.from).includes(m.to)) dests.get(m.from).push(m.to);
+    }
+    board.setMovable(this.color, dests);
+  },
+
+  restoreLastMove() {
+    const h = this.chess.history({ verbose: true }).at(-1);
+    board.setLastMove(h?.from, h?.to);
+  },
+
+  userMove(from, to, promotion) {
+    if (this.state !== 'play' || !from) {
+      board.setPosition(this.chess, false);
+      return;
+    }
+    const tok = this.token;
+    const sol = this.puzzle.solution;
+    const expected = sol[this.step];
+    const test = new Chess(this.chess.fen());
+    let mv;
+    try {
+      mv = test.move({ from, to, ...(promotion ? { promotion } : {}) });
+    } catch {
+      board.setPosition(this.chess, false);
+      return;
+    }
+    const uci = from + to + (promotion || '');
+    const right = uci === expected || test.isCheckmate();
+    board.setMovable(null);
+
+    if (right) {
+      this.chess.move({ from, to, ...(promotion ? { promotion } : {}) });
+      this.step++;
+      this.hintLevel = 0;
+      board.setHints([]);
+      board.setPosition(this.chess);
+      board.setLastMove(from, to);
+      if (this.step >= sol.length || this.chess.isCheckmate()) {
+        sfx.play(mv.captured ? 'capture' : 'move');
+        return this.solved();
+      }
+      sfx.play('good');
+      board.flash(to, 'good');
+      this.feedback('good', pick(['Bien vu ! Continue…', 'Oui ! Et maintenant ?', 'Excellent, continue !', 'Parfait. La suite ?']));
+      this.state = 'wait';
+      this.updateButtons();
+      setTimeout(() => {
+        if (tok !== this.token) return;
+        const reply = this.chess.move(uciMove(sol[this.step]));
+        this.step++;
+        board.setPosition(this.chess);
+        board.setLastMove(reply.from, reply.to);
+        sfx.play(reply.captured ? 'capture' : 'move');
+        this.state = 'play';
+        this.enable();
+        this.updateButtons();
+      }, 500);
+    } else {
+      this.state = 'wait';
+      this.updateButtons();
+      board.setPosition(test);
+      board.setLastMove(from, to);
+      board.flash(to, 'bad');
+      sfx.play('bad');
+      if (!this.failed && !this.recorded) this.record('loss');
+      this.failed = true;
+      this.feedback('bad', this.practice ? 'Ce n\'est pas le bon coup. Essaie encore !' : 'Ce n\'est pas le bon coup. Réessaie, ou regarde la solution.');
+      setTimeout(() => {
+        if (tok !== this.token) return;
+        board.setPosition(this.chess);
+        this.restoreLastMove();
+        this.state = 'play';
+        this.enable();
+        this.updateButtons();
+      }, 750);
+    }
+  },
+
+  solved() {
+    this.state = 'done';
+    board.setMovable(null);
+    let res = this.failed ? 'loss' : this.hinted ? 'help' : 'win';
+    if (!this.recorded) this.record(res);
+    if (this.practice) {
+      sfx.play('win');
+      this.feedback('win', 'Bien joué ! (entraînement : pas de points en jeu)');
+    } else if (res === 'win') {
+      sfx.play('win');
+      this.feedback('win', `${pick(['Bravo !', 'Superbe !', 'Bien joué !', 'Magnifique !'])} <b>+${this.lastDelta} points</b>`);
+    } else if (res === 'help') {
+      sfx.play('good');
+      this.feedback('win', 'Résolu avec un indice. Pas de points cette fois, mais bien joué !');
+    } else {
+      sfx.play('good');
+      this.feedback('neutral', 'Résolu ! L\'erreur du début compte quand même. Courage pour le prochain.');
+    }
+    this.renderStatus();
+    this.updateButtons();
+    if (me.settings.autoNext && res === 'win' && !this.practice) {
+      const tok = this.token;
+      setTimeout(() => tok === this.token && this.next(), 1400);
+    }
+  },
+
+  record(res) {
+    const p = this.puzzle;
+    const before = me.rating;
+    let d = 0;
+    if (res === 'win') d = R.delta(me.rating, p.rating, 1, me.games);
+    if (res === 'loss') d = R.delta(me.rating, p.rating, 0, me.games);
+    me.rating += d;
+    me.games++;
+    if (res === 'win') {
+      me.wins++;
+      me.streak++;
+      me.bestStreak = Math.max(me.bestStreak, me.streak);
+    } else if (res === 'loss') {
+      me.losses++;
+      me.streak = 0;
+    } else me.helped++;
+    me.peakRating = Math.max(me.peakRating, me.rating);
+    me.ratingHistory.push(me.rating);
+    me.history.unshift({ id: p.id, r: p.rating, res, d, t: Date.now(), th: p.themes.slice(0, 8) });
+    this.recorded = true;
+    this.lastDelta = d;
+    save();
+    renderHeader(d);
+    renderRecent();
+    const lvBefore = R.level(before), lvAfter = R.level(me.rating);
+    if (lvAfter > lvBefore) {
+      const tBefore = R.title(before), tAfter = R.title(me.rating);
+      setTimeout(() => {
+        sfx.play('level');
+        confetti();
+        toast(tAfter.name !== tBefore.name
+          ? `<img src="img/pieces/w${tAfter.icon}.svg" alt=""> Tu passes au rang <b>${tAfter.name}</b> ! Niveau ${lvAfter}`
+          : `⬆ Niveau <b>${lvAfter}</b> atteint ! Les problèmes vont être un peu plus durs.`, 'level');
+      }, 500);
+    }
+  },
+
+  hint() {
+    if (this.state !== 'play') return;
+    const exp = this.puzzle.solution[this.step];
+    this.hinted = true;
+    this.hintLevel = Math.min(2, this.hintLevel + 1);
+    board.setHints(this.hintLevel === 1 ? [exp.slice(0, 2)] : [exp.slice(0, 2), exp.slice(2, 4)]);
+    this.feedback('info', this.hintLevel === 1
+      ? 'C\'est cette pièce qu\'il faut jouer. Encore un indice ?'
+      : 'Et voici la case où elle doit aller !');
+    this.updateButtons();
+  },
+
+  showSolution() {
+    if (this.state !== 'play') return;
+    const tok = this.token;
+    board.setMovable(null);
+    board.setHints([]);
+    if (!this.recorded) this.record('loss');
+    this.failed = true;
+    this.state = 'replay';
+    this.updateButtons();
+    this.feedback('info', 'Regarde bien la solution…');
+    const sol = this.puzzle.solution;
+    const step = () => {
+      if (tok !== this.token) return;
+      if (this.step >= sol.length) {
+        this.state = 'done';
+        this.feedback('neutral', 'Voilà la solution. Tu peux rejouer ce problème pour t\'entraîner.');
+        this.renderStatus();
+        this.updateButtons();
+        return;
+      }
+      const mv = this.chess.move(uciMove(sol[this.step]));
+      this.step++;
+      board.setPosition(this.chess);
+      board.setLastMove(mv.from, mv.to);
+      sfx.play(mv.captured ? 'capture' : 'move');
+      setTimeout(step, 850);
+    };
+    setTimeout(step, 300);
+  },
+
+  skipOrNext() {
+    if (this.state === 'loading') return;
+    if (this.state === 'error') return this.next();
+    if (!this.recorded && this.puzzle && ['play', 'wait', 'intro'].includes(this.state)) this.record('loss');
+    this.next();
+  },
+
+  retry() {
+    if (!this.puzzle) return;
+    this.token++;
+    this.load(this.puzzle, true);
+  },
+
+  // --- Affichage ---
+  renderStatus() {
+    const p = this.puzzle;
+    if (!p) return;
+    const white = this.color === 'w';
+    $('#turn').className = 'turn ' + (white ? 'white' : 'black');
+    $('#turn-text').textContent = `Tu joues les ${white ? 'Blancs' : 'Noirs'}`;
+    const n = mateIn(p.themes);
+    $('#objective').textContent = this.practice ? 'Entraînement : rejoue la bonne suite'
+      : n ? `Trouve le mat en ${n} coup${n > 1 ? 's' : ''}` : 'Trouve le meilleur coup';
+    const gap = p.rating - me.rating;
+    const feel = gap < -250 ? 'Plutôt facile' : gap < -80 ? 'Accessible' : gap <= 120 ? 'À ton niveau' : gap <= 300 ? 'Difficile' : 'Très difficile';
+    const done = this.state === 'done';
+    const themes = themeNames(p.themes);
+    $('#puzzle-meta').innerHTML = done
+      ? `<div class="meta-row"><span>Problème classé <b>${p.rating}</b></span><a href="https://lichess.org/training/${esc(p.id)}" target="_blank" rel="noopener">Voir sur Lichess ${ICON.ext}</a></div>
+         ${themes.length ? `<div class="tags">${themes.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : ''}`
+      : `<div class="meta-row"><span>Difficulté : <b>${feel}</b></span><span class="muted">Problème n° ${me.games + (this.recorded ? 0 : 1)}</span></div>`;
+  },
+
+  feedback(kind, html) {
+    const el = $('#feedback');
+    el.className = 'feedback ' + kind;
+    el.innerHTML = html;
+  },
+
+  updateButtons() {
+    const s = this.state;
+    $('#btn-hint').disabled = s !== 'play' || this.hintLevel >= 2;
+    $('#btn-solution').disabled = s !== 'play';
+    $('#btn-retry').hidden = s !== 'done';
+    const next = $('#btn-next');
+    next.disabled = s === 'loading' || s === 'replay';
+    const finished = s === 'done' || s === 'error';
+    next.classList.toggle('primary', finished);
+    next.firstChild.textContent = finished || this.recorded ? 'Suivant ' : 'Passer ';
+    next.title = finished || this.recorded ? 'Problème suivant (touche Entrée)' : 'Passer ce problème (compte comme raté)';
+  },
+
+  overlay(html) {
+    const o = $('#board-overlay');
+    if (!html) { o.hidden = true; o.innerHTML = ''; return; }
+    o.innerHTML = html;
+    o.hidden = false;
+  },
+
+  showError(e) {
+    this.state = 'error';
+    this.updateButtons();
+    if (e?.status === 429) {
+      let left = 60;
+      const draw = () => this.overlay(`<p><b>Lichess demande de patienter un peu.</b></p><p>Nouvel essai dans ${left} s…</p>`);
+      draw();
+      clearInterval(this.retryTimer);
+      this.retryTimer = setInterval(() => {
+        left--;
+        if (left <= 0) { clearInterval(this.retryTimer); this.next(); } else draw();
+      }, 1000);
+      return;
+    }
+    this.overlay(`<p><b>Impossible de charger un problème.</b></p>
+      <p class="muted">Vérifie ta connexion internet. Les problèmes viennent de lichess.org.</p>
+      <button class="btn primary" id="btn-reload">Réessayer</button>`);
+    $('#btn-reload').addEventListener('click', () => this.next());
+  },
+};
+
+$('#btn-hint').addEventListener('click', () => game.hint());
+$('#btn-solution').addEventListener('click', () => game.showSolution());
+$('#btn-next').addEventListener('click', () => game.skipOrNext());
+$('#btn-retry').addEventListener('click', () => game.retry());
+
+document.addEventListener('keydown', (e) => {
+  if (!me || $('#modal-root').children.length || e.target.matches('input, textarea')) return;
+  if (e.key === 'Enter' || e.key === 'n') {
+    if (game.state === 'done' || game.state === 'error') { e.preventDefault(); game.next(); }
+  } else if (e.key === 'h' || e.key === 'i') game.hint();
+});
+
+// ---------------------------------------------------------------------------
+// Démarrage
+// ---------------------------------------------------------------------------
+
+function start() {
+  const current = data.profiles.find((p) => p.id === data.currentId);
+  if (data.profiles.length === 1 && current) return openProfile(current.id);
+  renderProfiles();
+  show('profiles');
+  if (data.profiles.length === 0) setTimeout(openNewProfile, 300);
+}
+
+start();
+
+// Pour déboguer : ajoute ?debug à l'adresse pour accéder à l'état depuis la console.
+if (new URLSearchParams(location.search).has('debug')) window.__echecs = { game, board, get me() { return me; } };

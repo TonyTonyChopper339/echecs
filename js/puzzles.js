@@ -1,0 +1,201 @@
+// Récupération des problèmes depuis l'API publique de Lichess.
+// La base de problèmes de Lichess est dans le domaine public (plus de 5
+// millions de problèmes) : on la charge par lots, depuis le navigateur.
+import * as store from './storage.js';
+
+const API = 'https://lichess.org/api/puzzle';
+const BATCH = 50;
+
+// Pour un visiteur non connecté, Lichess choisit les problèmes autour de 1500
+// et décale selon la difficulté demandée (−600 … +600). Chaque palier couvre
+// environ 300 points de classement de problème.
+const DIFFICULTIES = [
+  { key: 'easiest', center: 850 },
+  { key: 'easier', center: 1150 },
+  { key: 'normal', center: 1450 },
+  { key: 'harder', center: 1750 },
+  { key: 'hardest', center: 2050 },
+];
+
+// Thèmes de secours, utilisés si tous les problèmes du thème principal ont
+// déjà été vus.
+const FALLBACK_ANGLES = ['short', 'middlegame', 'endgame', 'long', 'fork', 'mateIn2', 'pin', 'advantage'];
+
+export class LichessError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function difficultyFor(rating) {
+  let best = DIFFICULTIES[0];
+  for (const d of DIFFICULTIES) {
+    if (Math.abs(d.center - rating) < Math.abs(best.center - rating)) best = d;
+  }
+  return best.key;
+}
+
+// Choisit le type de problème selon le classement du joueur.
+export function planFor(rating, rnd = Math.random) {
+  const difficulty = difficultyFor(rating);
+  let angle = 'mix';
+  if (rating < 750) angle = 'mateIn1';
+  else if (rating < 950) angle = rnd() < 0.35 ? 'mateIn1' : 'mix';
+  else if (rating >= 2150) angle = rnd() < 0.5 ? 'mix' : rnd() < 0.5 ? 'long' : 'veryLong';
+  return { angle, difficulty };
+}
+
+function slim(item) {
+  const { puzzle, game } = item || {};
+  if (!puzzle?.id || !Array.isArray(puzzle.solution) || !game?.pgn) return null;
+  return {
+    id: puzzle.id,
+    rating: puzzle.rating,
+    solution: puzzle.solution,
+    themes: puzzle.themes || [],
+    pgn: game.pgn,
+    gameId: game.id,
+  };
+}
+
+async function getJson(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal });
+    if (!res.ok) throw new LichessError(`Lichess a répondu ${res.status}`, res.status);
+    return await res.json();
+  } catch (e) {
+    if (e instanceof LichessError) throw e;
+    throw new LichessError('Lichess est injoignable', 0);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchBatch({ angle, difficulty }) {
+  const q = new URLSearchParams({ nb: String(BATCH), difficulty });
+  try {
+    const data = await getJson(`${API}/batch/${encodeURIComponent(angle)}?${q}`);
+    return (data.puzzles || []).map(slim).filter(Boolean);
+  } catch (e) {
+    if (e.status === 429) throw e;
+    // Repli : un seul problème à la fois.
+    const q1 = new URLSearchParams({ difficulty });
+    if (angle !== 'mix') q1.set('angle', angle);
+    const one = slim(await getJson(`${API}/next?${q1}`));
+    return one ? [one] : [];
+  }
+}
+
+export class PuzzleSource {
+  constructor() {
+    this.cache = store.loadCache();
+    this.inflight = new Map();
+  }
+
+  _key(plan) {
+    return `${plan.angle}|${plan.difficulty}`;
+  }
+
+  _unseen(key, seen) {
+    const list = (this.cache[key] || []).filter((p) => !seen.has(p.id));
+    this.cache[key] = list;
+    return list;
+  }
+
+  refill(plan) {
+    const key = this._key(plan);
+    if (this.inflight.has(key)) return this.inflight.get(key);
+    const job = fetchBatch(plan)
+      .then((list) => {
+        const cur = this.cache[key] || [];
+        const ids = new Set(cur.map((p) => p.id));
+        for (const p of list) if (!ids.has(p.id)) cur.push(p);
+        this.cache[key] = cur;
+        store.saveCache(this.cache);
+        return list.length;
+      })
+      .finally(() => this.inflight.delete(key));
+    this.inflight.set(key, job);
+    return job;
+  }
+
+  // Précharge en arrière-plan la catégorie du joueur.
+  prefetch(profile) {
+    const plan = planFor(profile.rating);
+    const seen = new Set(profile.seen);
+    if (this._unseen(this._key(plan), seen).length < 10) this.refill(plan).catch(() => {});
+  }
+
+  async next(profile) {
+    const seen = new Set(profile.seen);
+    const target = profile.rating;
+    const main = planFor(target);
+    const plans = [main, ...FALLBACK_ANGLES.map((angle) => ({ angle, difficulty: main.difficulty }))];
+
+    let lastError = null;
+    for (const plan of plans) {
+      const key = this._key(plan);
+      let list = this._unseen(key, seen);
+      if (list.length === 0) {
+        try {
+          await this.refill(plan);
+        } catch (e) {
+          lastError = e;
+          if (e.status === 429 || e.status === 0) break; // inutile d'insister
+          continue;
+        }
+        list = this._unseen(key, seen);
+      }
+      if (list.length === 0) continue;
+
+      // Parmi les problèmes disponibles, on prend l'un des plus proches du
+      // niveau du joueur : la difficulté suit sa progression.
+      const sorted = [...list].sort((a, b) => Math.abs(a.rating - target) - Math.abs(b.rating - target));
+      const pick = sorted[Math.floor(Math.random() * Math.min(3, sorted.length))];
+      this.cache[key] = list.filter((p) => p.id !== pick.id);
+      store.saveCache(this.cache);
+      if (this.cache[key].length < 10) this.refill(plan).catch(() => {});
+      return pick;
+    }
+    throw lastError || new LichessError('Aucun problème disponible', -1);
+  }
+}
+
+// Noms des thèmes Lichess en français.
+const THEMES = {
+  mate: 'Mat', mateIn1: 'Mat en 1', mateIn2: 'Mat en 2', mateIn3: 'Mat en 3', mateIn4: 'Mat en 4', mateIn5: 'Mat en 5+',
+  fork: 'Fourchette', pin: 'Clouage', skewer: 'Enfilade', discoveredAttack: 'Attaque à la découverte',
+  doubleCheck: 'Échec double', hangingPiece: 'Pièce en prise', trappedPiece: 'Pièce piégée',
+  sacrifice: 'Sacrifice', deflection: 'Déviation', attraction: 'Attraction', clearance: 'Dégagement',
+  interference: 'Interférence', intermezzo: 'Coup intermédiaire', xRayAttack: 'Rayons X',
+  capturingDefender: 'Élimination du défenseur', exposedKing: 'Roi exposé', kingsideAttack: 'Attaque à l’aile roi',
+  queensideAttack: 'Attaque à l’aile dame', defensiveMove: 'Coup défensif', quietMove: 'Coup tranquille',
+  zugzwang: 'Zugzwang', promotion: 'Promotion', underPromotion: 'Sous-promotion', advancedPawn: 'Pion avancé',
+  backRankMate: 'Mat du couloir', smotheredMate: 'Mat à l’étouffée', anastasiaMate: 'Mat d’Anastasia',
+  arabianMate: 'Mat arabe', bodenMate: 'Mat de Boden', doubleBishopMate: 'Mat des deux fous',
+  dovetailMate: 'Mat en queue d’aronde', hookMate: 'Mat du crochet', killBoxMate: 'Mat en boîte',
+  vukovicMate: 'Mat de Vukovic', balestraMate: 'Mat de Balestra', blindSwineMate: 'Mat des cochons aveugles',
+  cornerMate: 'Mat dans le coin', triangleMate: 'Mat du triangle', castling: 'Roque', enPassant: 'Prise en passant',
+  opening: 'Ouverture', middlegame: 'Milieu de partie', endgame: 'Finale', rookEndgame: 'Finale de tours',
+  bishopEndgame: 'Finale de fous', pawnEndgame: 'Finale de pions', knightEndgame: 'Finale de cavaliers',
+  queenEndgame: 'Finale de dames', queenRookEndgame: 'Finale dame et tour',
+  advantage: 'Avantage', crushing: 'Écrasant', equality: 'Égalisation',
+  oneMove: 'Un seul coup', short: 'Court', long: 'Long', veryLong: 'Très long',
+  master: 'Partie de maître', masterVsMaster: 'Maître contre maître', superGM: 'Super grand maître',
+};
+const HIDDEN = new Set(['short', 'long', 'veryLong', 'oneMove', 'advantage', 'crushing', 'equality', 'master', 'masterVsMaster', 'superGM']);
+
+export function themeNames(themes) {
+  return themes.filter((t) => !HIDDEN.has(t)).map((t) => THEMES[t] || t);
+}
+
+export function mateIn(themes) {
+  for (const t of themes) {
+    const m = /^mateIn(\d)$/.exec(t);
+    if (m) return Number(m[1]);
+  }
+  return 0;
+}
