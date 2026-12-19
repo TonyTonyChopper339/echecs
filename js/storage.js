@@ -108,6 +108,17 @@ function normalizeStats(s = {}) {
     dayStreak: num(s.dayStreak),
     bestDayStreak: num(s.bestDayStreak),
     night: num(s.night),
+    morning: num(s.morning),
+    maxSolved: num(s.maxSolved),
+    fastest: num(s.fastest, 1e9),
+    comebacks: num(s.comebacks),
+    countDay: s.countDay || null,
+    dayCount: num(s.dayCount),
+    bestDayCount: num(s.bestDayCount),
+    analyses: num(s.analyses),
+    piecesTried: Array.isArray(s.piecesTried) ? s.piecesTried : [],
+    boardsTried: Array.isArray(s.boardsTried) ? s.boardsTried : [],
+    soundsTried: Array.isArray(s.soundsTried) ? s.soundsTried : [],
   };
 }
 

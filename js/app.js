@@ -4,7 +4,7 @@ import * as store from './storage.js';
 import * as R from './rating.js';
 import { PuzzleSource, themeNames } from './puzzles.js';
 import { sfx, SOUND_SETS } from './sound.js';
-import { TROPHIES, checkTrophies, trophyCount } from './trophies.js';
+import { TROPHIES, CATEGORIES, checkTrophies, trophyCount } from './trophies.js';
 import { ensureDaily, applyChallenges, today } from './challenges.js';
 import { Engine, formatEval, whiteShare, pvToSan } from './engine.js';
 
@@ -26,6 +26,15 @@ const BOARD_THEMES = [
   { key: 'corail', label: 'Corail', light: '#fbe3d3', dark: '#e0876a' },
 ];
 const PIECE_SETS = [
+  { key: 'staunty', label: 'Staunty' },
+  { key: 'maestro', label: 'Maestro' },
+  { key: 'cardinal', label: 'Cardinal' },
+  { key: 'tatiana', label: 'Tatiana' },
+  { key: 'gioco', label: 'Gioco' },
+  { key: 'fresca', label: 'Fresca' },
+  { key: 'dubrovny', label: 'Dubrovny' },
+  { key: 'alpha', label: 'Alpha' },
+  { key: 'anarcandy', label: 'Anarcandy' },
   { key: 'cburnett', label: 'Classique' },
   { key: 'merida', label: 'Merida' },
   { key: 'chessnut', label: 'Chessnut' },
@@ -415,6 +424,15 @@ function openStats() {
   );
 }
 
+// Mémorise les sons, pièces et échiquiers essayés (pour les trophées).
+function tried(list, key) {
+  const arr = me.stats[list];
+  if (!arr.includes(key)) {
+    arr.push(key);
+    progress({ type: 'misc' });
+  }
+}
+
 function openSettings() {
   const s = me.settings;
   const m = modal(`
@@ -452,6 +470,7 @@ function openSettings() {
     const b = e.target.closest('.theme-pick');
     if (!b) return;
     s.boardTheme = b.dataset.k;
+    tried('boardsTried', s.boardTheme);
     el.querySelectorAll('.theme-pick').forEach((x) => x.classList.toggle('on', x === b));
     save();
     applySettings();
@@ -460,6 +479,7 @@ function openSettings() {
     const b = e.target.closest('.sound-pick');
     if (!b) return;
     s.soundSet = b.dataset.snd;
+    tried('soundsTried', s.soundSet);
     el.querySelectorAll('.sound-pick').forEach((x) => x.classList.toggle('on', x === b));
     save();
     applySettings();
@@ -469,6 +489,7 @@ function openSettings() {
     const b = e.target.closest('.piece-pick');
     if (!b) return;
     s.pieceSet = b.dataset.set;
+    tried('piecesTried', s.pieceSet);
     el.querySelectorAll('.piece-pick').forEach((x) => x.classList.toggle('on', x === b));
     save();
     applySettings();
@@ -594,6 +615,7 @@ const game = {
       board.setLastMove(mv.from, mv.to);
       sfx.play(mv.captured ? 'capture' : 'move');
       this.state = 'play';
+      this.playStart = performance.now();
       this.enable();
       this.updateButtons();
     }, 250);
@@ -632,6 +654,8 @@ const game = {
       this.feedback('info', 'Analyse du problème précédent.');
     } else return;
     this.state = 'analysis';
+    me.stats.analyses++;
+    progress({ type: 'misc' });
     this.aHist = src.history.map((h) => ({ fen: h.fen, last: h.last }));
     this.aIdx = src.idx;
     $('#analysis').hidden = false;
@@ -885,6 +909,10 @@ const game = {
   solved() {
     this.state = 'done';
     this.rememberDone();
+    if (this.failed && !this.practice) {
+      me.stats.comebacks++;
+      progress({ type: 'misc' });
+    }
     board.setMovable(null);
     board.setPremovable(null);
     let res = this.failed ? 'loss' : this.hinted ? 'help' : 'win';
@@ -935,7 +963,7 @@ const game = {
     save();
     renderHeader(d);
     renderRecent();
-    progress({ type: 'puzzle', mode: 'train', res, puzzle: p, ratingBefore: before });
+    progress({ type: 'puzzle', mode: 'train', res, puzzle: p, ratingBefore: before, ms: res === 'win' && this.playStart ? performance.now() - this.playStart : 0 });
     const lvBefore = R.level(before), lvAfter = R.level(me.rating);
     if (lvAfter > lvBefore) {
       const tBefore = R.title(before), tAfter = R.title(me.rating);
@@ -1096,10 +1124,22 @@ function updateStats(ev) {
     s.lastDay = d;
     s.bestDayStreak = Math.max(s.bestDayStreak, s.dayStreak);
   }
+  if (ev.type === 'puzzle') {
+    if (s.countDay !== d) {
+      s.countDay = d;
+      s.dayCount = 0;
+    }
+    s.dayCount++;
+    s.bestDayCount = Math.max(s.bestDayCount, s.dayCount);
+  }
   if (ev.type === 'puzzle' && ev.res === 'win') {
     for (const t of ev.puzzle.themes) s.themes[t] = (s.themes[t] || 0) + 1;
     s.bestUpset = Math.max(s.bestUpset, ev.puzzle.rating - ev.ratingBefore);
-    if (new Date().getHours() < 5) s.night++;
+    s.maxSolved = Math.max(s.maxSolved, ev.puzzle.rating);
+    if (ev.ms > 0) s.fastest = Math.min(s.fastest, ev.ms);
+    const h = new Date().getHours();
+    if (h < 5) s.night++;
+    else if (h < 8) s.morning++;
   }
   if (ev.type === 'sprint') {
     s.sprintsPlayed++;
@@ -1170,7 +1210,11 @@ function openTrophies() {
        <button class="icon-btn" data-close aria-label="Fermer">${ICON.cross}</button>
      </div>
      <div class="progress big"><div style="width:${(n / TROPHIES.length) * 100}%"></div></div>
-     <div class="trophy-grid">${sorted
+     ${CATEGORIES.map((c) => {
+       const list = sorted.filter((t) => t.cat === c.key);
+       const got = list.filter((t) => me.trophies[t.id]).length;
+       return `<h3 class="sub-title trophy-cat">${c.label} <span>${got}/${list.length}</span></h3>
+     <div class="trophy-grid">${list
        .map((t) => {
          const at = me.trophies[t.id];
          const v = Math.max(0, Math.min(t.goal, t.value(me)));
@@ -1182,7 +1226,8 @@ function openTrophies() {
                 : `<span class="progress"><div style="width:${(v / t.goal) * 100}%"></div></span>`}
          </div>`;
        })
-       .join('')}</div>`,
+       .join('')}</div>`;
+     }).join('')}`,
     { wide: true }
   );
 }
@@ -1364,6 +1409,7 @@ const sprint = {
       board.setPosition(this.chess);
       board.setLastMove(mv.from, mv.to);
       sfx.play(mv.captured ? 'capture' : 'move');
+      this.playStart = performance.now();
       this.enable();
     }, 250);
   },
@@ -1453,7 +1499,7 @@ const sprint = {
       this.bump('+3 s', 'up');
     }
     this.results.push({ id: p.id, r: p.rating, ok: true });
-    progress({ type: 'puzzle', mode: 'sprint', res: 'win', puzzle: p, ratingBefore: me.rating });
+    progress({ type: 'puzzle', mode: 'sprint', res: 'win', puzzle: p, ratingBefore: me.rating, ms: this.playStart ? performance.now() - this.playStart : 0 });
     this.renderHud();
     setTimeout(() => {
       if (tok !== this.token) return;
