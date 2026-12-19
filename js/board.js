@@ -1,4 +1,5 @@
-// Échiquier interactif : clic ou glisser-déposer, coups légaux, animations.
+// Échiquier interactif : clic ou glisser-déposer, coups légaux, animations,
+// prémoves (coup joué d'avance pendant le tour adverse) et flèches au clic droit.
 
 const FILES = 'abcdefgh';
 const PIECE_NAMES = { k: 'K', q: 'Q', r: 'R', b: 'B', n: 'N', p: 'P' };
@@ -6,6 +7,10 @@ const PIECE_NAMES = { k: 'K', q: 'Q', r: 'R', b: 'B', n: 'N', p: 'P' };
 function pieceUrl(code) {
   return `img/pieces/${code}.svg`;
 }
+
+// Couleurs des flèches (comme sur Lichess) : vert, Maj = rouge,
+// Alt ou Ctrl = bleu, Maj + Alt = jaune.
+const BRUSHES = { green: '#15781b', red: '#882020', blue: '#003088', yellow: '#e68f00' };
 
 function dist(a, b) {
   return Math.hypot(a.charCodeAt(0) - b.charCodeAt(0), +a[1] - +b[1]);
@@ -18,6 +23,10 @@ export class Board {
     this.orientation = 'white';
     this.pieces = new Map(); // case -> { el, code }
     this.movable = null; // { color: 'w'|'b', dests: Map<from, to[]> }
+    this.premovable = null; // { color } : on peut préparer un coup pendant le tour adverse
+    this.premove = null; // [from, to]
+    this.shapes = []; // flèches et cercles : { from, to, brush }
+    this.drawing = null;
     this.selected = null;
     this.lastMove = null;
     this.checkSq = null;
@@ -32,8 +41,13 @@ export class Board {
       <div class="cb-squares">${'<i></i>'.repeat(64)}</div>
       <div class="cb-marks"></div>
       <div class="cb-pieces"></div>
+      <svg class="cb-shapes" viewBox="0 0 800 800">
+        <defs>${Object.entries(BRUSHES).map(([k, c]) => `<marker id="cb-ah-${k}" orient="auto" markerWidth="4" markerHeight="4" refX="2.05" refY="2"><path d="M0,0 V4 L3,2 Z" fill="${c}"/></marker>`).join('')}</defs>
+        <g></g>
+      </svg>
       <div class="cb-coords"></div>
       <div class="cb-promo" hidden></div>`;
+    this.shapesEl = el.querySelector('.cb-shapes g');
     this.marksEl = el.querySelector('.cb-marks');
     this.piecesEl = el.querySelector('.cb-pieces');
     this.coordsEl = el.querySelector('.cb-coords');
@@ -73,6 +87,7 @@ export class Board {
     for (const [sq, p] of this.pieces) this._place(p.el, sq, false);
     this._renderCoords();
     this._renderMarks();
+    this._renderShapes();
   }
 
   // Accepte un objet Chess (chess.js) et met à jour les pièces avec animation.
@@ -164,9 +179,47 @@ export class Board {
   }
   setMovable(color, dests) {
     this.movable = color ? { color, dests } : null;
-    if (!this.movable) this.selected = null;
-    this.el.classList.toggle('interactive', !!this.movable);
+    if (this.selected && !this._ownPiece(this.selected)) this.selected = null;
+    if (!this.movable && !this.premovable) this.selected = null;
+    this.el.classList.toggle('interactive', !!(this.movable || this.premovable));
     this._renderMarks();
+  }
+  // Pendant le tour adverse, on peut préparer son coup à l'avance.
+  setPremovable(color) {
+    this.premovable = color ? { color } : null;
+    if (!color) {
+      this.premove = null;
+      if (!this.movable) this.selected = null;
+    }
+    this.el.classList.toggle('interactive', !!(this.movable || this.premovable));
+    this._renderMarks();
+  }
+  cancelPremove() {
+    this.premove = null;
+    this._renderMarks();
+  }
+  // À appeler quand c'est de nouveau au joueur : joue le prémove s'il est légal.
+  playPremove() {
+    const pm = this.premove;
+    if (!pm || !this.movable) return false;
+    this.premove = null;
+    const [from, to] = pm;
+    if (!this._isDest(from, to)) {
+      this._renderMarks();
+      return false;
+    }
+    const code = this.pieces.get(from)?.code || '';
+    const promotion = code[1] === 'P' && (to[1] === '8' || to[1] === '1') ? 'q' : undefined;
+    this.selected = null;
+    this._renderMarks();
+    this.onMove?.(from, to, promotion);
+    return true;
+  }
+  clearShapes() {
+    if (!this.shapes.length && !this.drawing) return;
+    this.shapes = [];
+    this.drawing = null;
+    this._renderShapes();
   }
   setHints(squares) {
     this.hints = squares || [];
@@ -191,14 +244,38 @@ export class Board {
     if (this.lastMove) for (const sq of this.lastMove) add(sq, 'last');
     if (this.checkSq) add(this.checkSq, 'check');
     for (const sq of this.hints) add(sq, 'hint');
+    if (this.premove) for (const sq of this.premove) add(sq, 'premove');
     if (this.selected) {
-      add(this.selected, 'selected');
-      const dests = this.movable?.dests.get(this.selected) || [];
-      for (const d of dests) add(d, this.pieces.has(d) ? 'dest capture' : 'dest');
+      const pre = !this.movable;
+      add(this.selected, pre ? 'selected pre' : 'selected');
+      for (const d of this._dests(this.selected)) add(d, (this.pieces.has(d) ? 'dest capture' : 'dest') + (pre ? ' pre' : ''));
     }
     if (this.hover && this.drag?.started) add(this.hover, 'hover');
     for (const f of this.flashes) add(f.sq, 'flash-' + f.kind);
     this.marksEl.innerHTML = out.join('');
+  }
+
+  _renderShapes() {
+    const center = (sq) => {
+      const [x, y] = this._xy(sq);
+      return [x * 100 + 50, y * 100 + 50];
+    };
+    const list = this.drawing ? [...this.shapes, this.drawing] : this.shapes;
+    this.shapesEl.innerHTML = list
+      .map((sh) => {
+        const c = BRUSHES[sh.brush];
+        const [x1, y1] = center(sh.from);
+        if (sh.from === sh.to) {
+          return `<circle cx="${x1}" cy="${y1}" r="46" fill="none" stroke="${c}" stroke-width="7" opacity="${sh === this.drawing ? 0.6 : 0.85}"/>`;
+        }
+        let [x2, y2] = center(sh.to);
+        const len = Math.hypot(x2 - x1, y2 - y1);
+        // On raccourcit la ligne pour que la pointe arrive au centre de la case.
+        x2 -= ((x2 - x1) / len) * 22;
+        y2 -= ((y2 - y1) / len) * 22;
+        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="15" stroke-linecap="round" marker-end="url(#cb-ah-${sh.brush})" opacity="${sh === this.drawing ? 0.6 : 0.8}"/>`;
+      })
+      .join('');
   }
 
   _renderCoords() {
@@ -213,12 +290,60 @@ export class Board {
   }
 
   // --- Saisie ---
+  _dests(from) {
+    if (this.movable) return this.movable.dests.get(from) || [];
+    if (this.premovable) return this._premoveDests(from);
+    return [];
+  }
   _isDest(from, to) {
-    return !!this.movable?.dests.get(from)?.includes(to);
+    return this._dests(from).includes(to);
   }
   _ownPiece(sq) {
     const p = this.pieces.get(sq);
-    return p && this.movable && p.code[0] === this.movable.color;
+    const color = this.movable?.color || this.premovable?.color;
+    return !!(p && color && p.code[0] === color);
+  }
+
+  // Cases que la pièce pourrait atteindre, sans tenir compte des autres
+  // pièces (la position aura changé quand le prémove sera joué).
+  _premoveDests(sq) {
+    const p = this.pieces.get(sq);
+    if (!p) return [];
+    const [color, type] = p.code;
+    const f = sq.charCodeAt(0) - 97;
+    const r = +sq[1] - 1;
+    const out = [];
+    const add = (df, dr) => {
+      const nf = f + df, nr = r + dr;
+      if (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) out.push(FILES[nf] + (nr + 1));
+    };
+    const rays = (dirs) => {
+      for (const [dx, dy] of dirs) for (let d = 1; d < 8; d++) add(dx * d, dy * d);
+    };
+    const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+    const ORTHO = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    if (type === 'P') {
+      const dir = color === 'w' ? 1 : -1;
+      add(0, dir);
+      if ((color === 'w' && r === 1) || (color === 'b' && r === 6)) add(0, 2 * dir);
+      add(-1, dir);
+      add(1, dir);
+    } else if (type === 'N') {
+      for (const [a, b] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) add(a, b);
+    } else if (type === 'K') {
+      for (const [a, b] of [...DIAG, ...ORTHO]) add(a, b);
+      if (f === 4 && (r === 0 || r === 7)) { add(2, 0); add(-2, 0); }
+    } else if (type === 'B') rays(DIAG);
+    else if (type === 'R') rays(ORTHO);
+    else if (type === 'Q') rays([...DIAG, ...ORTHO]);
+    return out;
+  }
+
+  _brush(e) {
+    if (e.shiftKey && (e.altKey || e.ctrlKey || e.metaKey)) return 'yellow';
+    if (e.shiftKey) return 'red';
+    if (e.altKey || e.ctrlKey || e.metaKey) return 'blue';
+    return 'green';
   }
 
   _bind() {
@@ -226,21 +351,48 @@ export class Board {
     window.addEventListener('pointermove', (e) => this._move(e), { passive: false });
     window.addEventListener('pointerup', (e) => this._up(e));
     window.addEventListener('pointercancel', () => this._cancelDrag());
+    // Clic droit pendant qu'on tient une pièce : on la repose (comme sur Lichess).
+    // Un 2e bouton enfoncé ne déclenche pas de pointerdown, d'où l'écoute du mousedown.
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 2 && this.drag) {
+        e.preventDefault();
+        this._cancelDrag(true);
+      }
+    });
     this.el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   _down(e) {
     if (this.promo) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (!this.movable) return;
     const sq = this._sqFromPoint(e.clientX, e.clientY);
     if (!sq) return;
+    // Clic droit : dessiner une flèche ou un cercle (et annuler le prémove).
+    if (e.pointerType === 'mouse' && e.button === 2) {
+      e.preventDefault();
+      if (this.drag) return this._cancelDrag(true);
+      if (this.premove) this.cancelPremove();
+      if (this.selected) {
+        this.selected = null;
+        this._renderMarks();
+      }
+      this.drawing = { from: sq, to: sq, brush: this._brush(e) };
+      this._renderShapes();
+      return;
+    }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Clic gauche : efface les flèches.
+    this.clearShapes();
+    if (!this.movable && !this.premovable) return;
     e.preventDefault();
     if (this.selected && this.selected !== sq && this._isDest(this.selected, sq)) {
       const from = this.selected;
       this.selected = null;
       this._tryMove(from, sq);
       return;
+    }
+    // Un clic ailleurs annule le prémove.
+    if (this.premove && !this._ownPiece(sq)) {
+      this.cancelPremove();
     }
     if (this._ownPiece(sq)) {
       const wasSelected = this.selected === sq;
@@ -253,8 +405,17 @@ export class Board {
   }
 
   _move(e) {
+    if (this.drawing) {
+      const sq = this._sqFromPoint(e.clientX, e.clientY);
+      if (sq && sq !== this.drawing.to) {
+        this.drawing.to = sq;
+        this._renderShapes();
+      }
+      return;
+    }
     const d = this.drag;
     if (!d) return;
+    if (e.pointerType === 'mouse' && e.buttons & 2) return this._cancelDrag(true);
     if (!d.started) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
       d.started = true;
@@ -274,6 +435,18 @@ export class Board {
   }
 
   _up(e) {
+    if (this.drawing) {
+      const sh = this.drawing;
+      this.drawing = null;
+      const i = this.shapes.findIndex((x) => x.from === sh.from && x.to === sh.to);
+      if (i >= 0) {
+        const same = this.shapes[i].brush === sh.brush;
+        this.shapes.splice(i, 1); // même forme : on l'efface ; autre couleur : on la remplace
+        if (!same) this.shapes.push(sh);
+      } else this.shapes.push(sh);
+      this._renderShapes();
+      return;
+    }
     const d = this.drag;
     if (!d) return;
     this.drag = null;
@@ -285,7 +458,13 @@ export class Board {
     }
     d.el.classList.remove('dragging');
     const to = this._sqFromPoint(e.clientX, e.clientY);
-    if (to && to !== d.sq && this._isDest(d.sq, to)) {
+    if (to && to !== d.sq && this._isDest(d.sq, to) && !this.movable) {
+      // Prémove : la pièce revient à sa place, le coup est mémorisé.
+      this._place(d.el, d.sq, false);
+      this.selected = null;
+      this.premove = [d.sq, to];
+      this._renderMarks();
+    } else if (to && to !== d.sq && this._isDest(d.sq, to)) {
       // La pièce lâchée reste où elle est posée, sans glisser depuis le départ.
       this._place(d.el, to, false);
       const captured = this.pieces.get(to);
@@ -303,17 +482,24 @@ export class Board {
     }
   }
 
-  _cancelDrag() {
+  _cancelDrag(deselect = false) {
     if (!this.drag) return;
     const d = this.drag;
     this.drag = null;
     this.hover = null;
+    if (deselect) this.selected = null;
     d.el.classList.remove('dragging');
     this._place(d.el, d.sq, true);
     this._renderMarks();
   }
 
   async _tryMove(from, to) {
+    if (!this.movable) {
+      // Tour adverse : on mémorise le coup pour le jouer dès que possible.
+      this.premove = [from, to];
+      this._renderMarks();
+      return;
+    }
     this._renderMarks();
     // Après un glisser-déposer, la pièce est déjà sur la case d'arrivée.
     const code = (this.pieces.get(from) || this.pieces.get(to))?.code || '';

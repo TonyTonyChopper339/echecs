@@ -456,6 +456,7 @@ const game = {
     clearInterval(this.retryTimer);
     this.state = 'idle';
     board.setMovable(null);
+    board.setPremovable(null);
   },
 
   async next(attempt = 0) {
@@ -465,6 +466,7 @@ const game = {
     this.state = 'loading';
     this.updateButtons();
     board.setMovable(null);
+    board.setPremovable(null);
     board.setHints([]);
     const slow = setTimeout(() => tok === this.token && this.overlay('<div class="spinner"></div><p>Chargement d\'un problème…</p>'), 250);
     let p;
@@ -519,6 +521,8 @@ const game = {
     board.setOrientation(this.color === 'w' ? 'white' : 'black');
     board.setPosition(chess, false);
     board.setLastMove(null);
+    board.clearShapes();
+    board.setPremovable(this.color); // on peut déjà préparer son coup
     this.state = 'intro';
     this.renderStatus();
     this.feedback('', '');
@@ -532,7 +536,7 @@ const game = {
       this.state = 'play';
       this.enable();
       this.updateButtons();
-    }, 650);
+    }, 450);
     source.prefetch(me);
     return true;
   },
@@ -544,6 +548,7 @@ const game = {
       if (!dests.get(m.from).includes(m.to)) dests.get(m.from).push(m.to);
     }
     board.setMovable(this.color, dests);
+    board.playPremove(); // joue aussitôt le coup préparé, s'il est légal
   },
 
   restoreLastMove() {
@@ -587,6 +592,7 @@ const game = {
       this.feedback('good', pick(['Bien vu ! Continue…', 'Oui ! Et maintenant ?', 'Excellent, continue !', 'Parfait. La suite ?']));
       this.state = 'wait';
       this.updateButtons();
+      board.setPremovable(this.color);
       setTimeout(() => {
         if (tok !== this.token) return;
         const reply = this.chess.move(uciMove(sol[this.step]));
@@ -597,10 +603,11 @@ const game = {
         this.state = 'play';
         this.enable();
         this.updateButtons();
-      }, 500);
+      }, 300);
     } else {
       this.state = 'wait';
       this.updateButtons();
+      board.setPremovable(null);
       board.setPosition(test);
       board.setLastMove(from, to);
       board.flash(to, 'bad');
@@ -615,13 +622,14 @@ const game = {
         this.state = 'play';
         this.enable();
         this.updateButtons();
-      }, 750);
+      }, 600);
     }
   },
 
   solved() {
     this.state = 'done';
     board.setMovable(null);
+    board.setPremovable(null);
     let res = this.failed ? 'loss' : this.hinted ? 'help' : 'win';
     if (!this.recorded) this.record(res);
     if (this.practice) {
@@ -699,6 +707,7 @@ const game = {
     if (this.state !== 'play') return;
     const tok = this.token;
     board.setMovable(null);
+    board.setPremovable(null);
     board.setHints([]);
     if (!this.recorded) this.record('loss');
     this.failed = true;
@@ -984,6 +993,7 @@ const sprint = {
     clearInterval(this.timer);
     this.running = false;
     if (this.state !== 'end') this.state = 'setup';
+    board.setPremovable(null);
   },
 
   setup() {
@@ -1077,6 +1087,8 @@ const sprint = {
     board.setOrientation(this.color === 'w' ? 'white' : 'black');
     board.setPosition(chess, false);
     board.setLastMove(null);
+    board.clearShapes();
+    board.setPremovable(this.color);
     this.renderTurn();
     setTimeout(() => {
       if (tok !== this.token) return;
@@ -1085,7 +1097,7 @@ const sprint = {
       board.setLastMove(mv.from, mv.to);
       sfx.play(mv.captured ? 'capture' : 'move');
       this.enable();
-    }, 300);
+    }, 250);
   },
 
   enable() {
@@ -1095,6 +1107,7 @@ const sprint = {
       if (!dests.get(m.from).includes(m.to)) dests.get(m.from).push(m.to);
     }
     board.setMovable(this.color, dests);
+    board.playPremove();
   },
 
   userMove(from, to, promotion) {
@@ -1122,6 +1135,7 @@ const sprint = {
       board.setLastMove(from, to);
       if (this.step >= sol.length || this.chess.isCheckmate()) return this.solved(to);
       sfx.play(mv.captured ? 'capture' : 'move');
+      board.setPremovable(this.color);
       setTimeout(() => {
         if (tok !== this.token) return;
         const reply = this.chess.move(uciMove(sol[this.step]));
@@ -1130,8 +1144,9 @@ const sprint = {
         board.setLastMove(reply.from, reply.to);
         sfx.play(reply.captured ? 'capture' : 'move');
         this.enable();
-      }, 250);
+      }, 150);
     } else {
+      board.setPremovable(null);
       board.setPosition(test);
       board.setLastMove(from, to);
       board.flash(to, 'bad');
@@ -1146,13 +1161,14 @@ const sprint = {
         if (tok !== this.token) return;
         this.idx++;
         this.load();
-      }, 500);
+      }, 450);
     }
   },
 
   solved(sq) {
     const tok = this.token;
     const p = this.puzzle;
+    board.setPremovable(null);
     sfx.play('good');
     board.flash(sq, 'good');
     this.score++;
@@ -1169,7 +1185,7 @@ const sprint = {
       if (tok !== this.token) return;
       this.idx++;
       this.load();
-    }, 300);
+    }, 200);
   },
 
   finish() {
@@ -1178,6 +1194,7 @@ const sprint = {
     this.token++;
     this.state = 'end';
     board.setMovable(null);
+    board.setPremovable(null);
     const prev = me.stats.sprintBest[this.duration] || 0;
     this.newRecord = this.score > prev;
     progress({ type: 'sprint', duration: this.duration, score: this.score, maxCombo: this.maxCombo });
