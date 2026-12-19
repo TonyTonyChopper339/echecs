@@ -8,6 +8,9 @@ Une petite appli web de problèmes d'échecs, sans fin. La difficulté suit le n
 - **Aides** : indice en deux temps (la pièce à jouer, puis la case d'arrivée), solution animée, possibilité de rejouer un problème pour s'entraîner.
 - Fonctionne sur ordinateur, tablette et téléphone (clic ou glisser-déposer).
 - **Mode Sprint** : résoudre un maximum de problèmes en 1, 3 ou 5 minutes, de plus en plus difficiles. Une erreur coûte 10 secondes, 5 réussites d'affilée en rapportent 3. Un record par durée, et aucun effet sur le classement.
+- **Sprint illimité** : pas de chrono, 3 vies ; la 3e erreur termine le sprint.
+- **Confort de jeu** : prémoves, flèches et cases colorées au clic droit (façon Chess.com), flèches ◀ ▶ (ou touches du clavier) pour revoir les coups, passage automatique au problème suivant.
+- **Personnalisation** : 12 couleurs d'échiquier, 9 jeux de pièces, 7 sons de pièces.
 - **Défis du jour** : 3 défis tirés au sort chaque jour pour chaque joueur (résoudre N problèmes, trouver des mats, faire une série, marquer N points en sprint…).
 - **Trophées** : 32 trophées à débloquer (problèmes résolus, séries, rangs, thèmes, régularité, sprint…), avec une barre de progression pour chacun.
 
@@ -59,5 +62,5 @@ Pour déboguer, ajoute `?debug` à l'adresse : l'état de l'appli est alors acce
 
 - Problèmes : [base de problèmes de Lichess](https://database.lichess.org/#puzzles), domaine public (CC0). Chargés via l'API publique de lichess.org.
 - Règles des échecs : [chess.js](https://github.com/jhlywa/chess.js), licence BSD-2 (voir `js/vendor/chess.js.LICENSE.txt`).
-- Pièces : jeu « cburnett » de Colin M.L. Burnett, licence GPLv2+.
+- Pièces : jeu « cburnett » de Colin M.L. Burnett (GPLv2+) et 8 autres jeux sous licence libre (GPL, Apache, MIT, CC BY, CC0) : détail dans `img/sets/CREDITS.md`.
 - Sons des pièces : « SFX Kit » de Wyzowl (https://github.com/wyzowl/sfx-kit), domaine public (CC0), voir `sounds/LICENSE-CC0.txt`.
