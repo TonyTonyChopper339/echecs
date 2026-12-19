@@ -339,6 +339,28 @@ export class Board {
     return out;
   }
 
+  // Curseur façon Chess.com : main ouverte sur ses pièces, main fermée
+  // quand on en tient une, flèche normale ailleurs.
+  _setCursor(c) {
+    if (c === this._cursor) return;
+    this._cursor = c;
+    this.el.style.cursor = c;
+  }
+  _hoverCursor(e) {
+    if (this.drag || this.drawing || e.pointerType !== 'mouse') return;
+    const sq = this._sqFromPoint(e.clientX, e.clientY);
+    let c = '';
+    if (sq && (this.movable || this.premovable)) {
+      if (this._ownPiece(sq)) c = 'grab';
+      else if (this.selected && this._isDest(this.selected, sq)) c = 'pointer';
+    }
+    this._setCursor(c);
+  }
+  _grabbing(on) {
+    document.documentElement.classList.toggle('cb-grabbing', on);
+    if (!on) this._cursor = null; // recalculé au prochain mouvement
+  }
+
   _brush(e) {
     if (e.shiftKey && (e.altKey || e.ctrlKey || e.metaKey)) return 'yellow';
     if (e.shiftKey) return 'red';
@@ -360,6 +382,8 @@ export class Board {
       }
     });
     this.el.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.el.addEventListener('pointermove', (e) => this._hoverCursor(e));
+    this.el.addEventListener('pointerleave', () => this._setCursor(''));
   }
 
   _down(e) {
@@ -398,6 +422,7 @@ export class Board {
       const wasSelected = this.selected === sq;
       this.selected = sq;
       this.drag = { sq, el: this.pieces.get(sq).el, x: e.clientX, y: e.clientY, started: false, wasSelected };
+      if (e.pointerType === 'mouse') this._grabbing(true);
     } else {
       this.selected = null;
     }
@@ -451,6 +476,8 @@ export class Board {
     if (!d) return;
     this.drag = null;
     this.hover = null;
+    this._grabbing(false);
+    this._setCursor(''); // recalculé au prochain mouvement de souris
     if (!d.started) {
       if (d.wasSelected) this.selected = null;
       this._renderMarks();
@@ -487,6 +514,7 @@ export class Board {
     const d = this.drag;
     this.drag = null;
     this.hover = null;
+    this._grabbing(false);
     if (deselect) this.selected = null;
     d.el.classList.remove('dragging');
     this._place(d.el, d.sq, true);
