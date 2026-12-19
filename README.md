@@ -7,6 +7,9 @@ Une petite appli web de problèmes d'échecs, sans fin. La difficulté suit le n
 - **Profils** : chacun a son avatar, son niveau, sa série, son historique et ses statistiques. Tout est enregistré dans le navigateur de l'appareil.
 - **Aides** : indice en deux temps (la pièce à jouer, puis la case d'arrivée), solution animée, possibilité de rejouer un problème pour s'entraîner.
 - Fonctionne sur ordinateur, tablette et téléphone (clic ou glisser-déposer).
+- **Mode Sprint** : résoudre un maximum de problèmes en 1, 3 ou 5 minutes, de plus en plus difficiles. Une erreur coûte 10 secondes, 5 réussites d'affilée en rapportent 3. Un record par durée, et aucun effet sur le classement.
+- **Défis du jour** : 3 défis tirés au sort chaque jour pour chaque joueur (résoudre N problèmes, trouver des mats, faire une série, marquer N points en sprint…).
+- **Trophées** : 32 trophées à débloquer (problèmes résolus, séries, rangs, thèmes, régularité, sprint…), avec une barre de progression pour chacun.
 
 ## Mettre en ligne sur GitHub Pages
 
@@ -44,6 +47,8 @@ Ensuite, ouvre http://localhost:8000 dans ton navigateur.
 | `js/board.js` | Échiquier interactif |
 | `js/puzzles.js` | Chargement des problèmes depuis Lichess et choix de la difficulté |
 | `js/rating.js` | Classement, niveaux, rangs |
+| `js/trophies.js` | Liste des trophées et conditions |
+| `js/challenges.js` | Défis du jour |
 | `js/storage.js` | Enregistrement des profils (le seul fichier à réécrire pour passer à de vrais comptes en ligne) |
 | `js/sound.js` | Petits sons |
 | `js/vendor/chess.js` | Règles des échecs (bibliothèque chess.js) |
