@@ -2,7 +2,7 @@ import { Chess } from './vendor/chess.js';
 import { Board } from './board.js';
 import * as store from './storage.js';
 import * as R from './rating.js';
-import { PuzzleSource, themeNames, mateIn } from './puzzles.js';
+import { PuzzleSource, themeNames } from './puzzles.js';
 import { sfx } from './sound.js';
 
 const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦉', '🐯', '🐨', '🐧', '🦄', '🐲', '🐻', '🐰', '🚀', '⭐', '👑'];
@@ -729,9 +729,8 @@ const game = {
     const white = this.color === 'w';
     $('#turn').className = 'turn ' + (white ? 'white' : 'black');
     $('#turn-text').textContent = `Tu joues les ${white ? 'Blancs' : 'Noirs'}`;
-    const n = mateIn(p.themes);
-    $('#objective').textContent = this.practice ? 'Entraînement : rejoue la bonne suite'
-      : n ? `Trouve le mat en ${n} coup${n > 1 ? 's' : ''}` : 'Trouve le meilleur coup';
+    // Pas d'objectif affiché (« mat en 2 »…) : à toi de trouver ce qu'il y a à faire.
+    $('#objective').hidden = true;
     const gap = p.rating - me.rating;
     const feel = gap < -250 ? 'Plutôt facile' : gap < -80 ? 'Accessible' : gap <= 120 ? 'À ton niveau' : gap <= 300 ? 'Difficile' : 'Très difficile';
     const done = this.state === 'done';
