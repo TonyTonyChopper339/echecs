@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Problèmes d'échecs</title>
+  <meta name="description" content="Des problèmes d'échecs à l'infini, avec une difficulté qui suit ta progression.">
+  <meta name="theme-color" content="#15171c">
+  <link rel="icon" href="img/pieces/wN.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <!-- Écran 1 : choix du joueur -->
+  <section id="screen-profiles" class="screen" hidden>
+    <div class="profiles-wrap">
+      <header class="hero">
+        <img src="img/pieces/wN.svg" alt="" class="hero-logo">
+        <h1>Problèmes d'échecs</h1>
+        <p>Des problèmes à l'infini, de plus en plus difficiles à mesure que tu progresses.</p>
+      </header>
+      <h2 class="section-title">Qui joue&nbsp;?</h2>
+      <div id="profile-list" class="profile-list"></div>
+      <div class="profiles-footer">
+        <button id="btn-import" class="btn ghost small">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg>
+          Importer un profil
+        </button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden>
+      </div>
+      <p class="credits">Problèmes issus de la base publique de <a href="https://lichess.org/training" target="_blank" rel="noopener">Lichess</a>. Les profils sont enregistrés sur cet appareil.</p>
+    </div>
+  </section>
+
+  <!-- Écran 2 : entraînement -->
+  <section id="screen-train" class="screen" hidden>
+    <header class="topbar">
+      <button id="btn-switch" class="player-chip" title="Changer de joueur">
+        <span class="avatar" id="me-avatar"></span>
+        <span class="player-name" id="me-name"></span>
+        <svg viewBox="0 0 24 24" class="ico small"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"/></svg>
+      </button>
+
+      <div class="level" id="level-box" title="Ton niveau">
+        <div class="level-badge"><img id="level-icon" alt=""><span id="level-num"></span></div>
+        <div class="level-info">
+          <div class="level-title"><span id="level-title"></span> <span class="level-sub">niveau <b id="level-num2"></b></span></div>
+          <div class="progress"><div id="level-bar"></div></div>
+        </div>
+      </div>
+
+      <div class="top-stats">
+        <div class="stat"><b id="stat-rating"></b><small>points</small><span id="rating-delta" class="delta"></span></div>
+        <div class="stat streak" title="Problèmes réussis d'affilée"><b id="stat-streak"></b><small>série</small></div>
+      </div>
+
+      <button id="btn-settings" class="icon-btn" aria-label="Réglages" title="Réglages">
+        <svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </header>
+
+    <main class="train">
+      <div class="board-col">
+        <div class="board-wrap">
+          <div id="board"></div>
+          <div id="board-overlay" class="board-overlay" hidden></div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="card status-card">
+          <div class="turn" id="turn"><span class="turn-dot"></span><span id="turn-text"></span></div>
+          <div class="objective" id="objective"></div>
+          <div class="feedback" id="feedback" aria-live="polite"></div>
+          <div class="actions">
+            <button id="btn-hint" class="btn">
+              <svg viewBox="0 0 24 24" class="ico"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z"/></svg>
+              Indice
+            </button>
+            <button id="btn-solution" class="btn">
+              <svg viewBox="0 0 24 24" class="ico"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              Solution
+            </button>
+            <button id="btn-retry" class="btn" hidden>
+              <svg viewBox="0 0 24 24" class="ico"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
+              Rejouer
+            </button>
+            <button id="btn-next" class="btn primary">
+              Suivant
+              <svg viewBox="0 0 24 24" class="ico"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </button>
+          </div>
+          <div class="meta" id="puzzle-meta"></div>
+        </div>
+
+        <div class="card recent-card">
+          <div class="card-head">
+            <h3>Derniers problèmes</h3>
+            <button id="btn-stats" class="link-btn">Statistiques
+              <svg viewBox="0 0 24 24" class="ico small"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+          <div id="recent" class="recent"></div>
+        </div>
+      </aside>
+    </main>
+  </section>
+
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <noscript><p style="padding:2rem;color:#fff">Cette appli a besoin de JavaScript.</p></noscript>
+</body>
+</html>

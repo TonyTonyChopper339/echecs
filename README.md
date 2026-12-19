@@ -1,0 +1,57 @@
+# Problèmes d'échecs
+
+Une petite appli web de problèmes d'échecs, sans fin. La difficulté suit le niveau de chaque joueur, avec plusieurs profils sur le même appareil.
+
+- **Problèmes à l'infini** : ils viennent de la base publique de Lichess (plus de 5 millions de problèmes), chargés à la demande.
+- **Difficulté progressive** : chaque joueur a un classement (façon Elo). Une réussite fait monter les points, un raté les fait baisser, et les problèmes suivants sont choisis autour de ce classement. Un niveau tous les 100 points, et des rangs : Pion, Cavalier, Fou, Tour, Dame, Roi, Grand maître.
+- **Profils** : chacun a son avatar, son niveau, sa série, son historique et ses statistiques. Tout est enregistré dans le navigateur de l'appareil.
+- **Aides** : indice en deux temps (la pièce à jouer, puis la case d'arrivée), solution animée, possibilité de rejouer un problème pour s'entraîner.
+- Fonctionne sur ordinateur, tablette et téléphone (clic ou glisser-déposer).
+
+## Mettre en ligne sur GitHub Pages
+
+1. Sur github.com, crée un nouveau dépôt **public**, par exemple `echecs`.
+2. Dans le dépôt, clique sur **Add file → Upload files** et glisse **le contenu** de ce dossier : `index.html`, `README.md` et les dossiers `css`, `js` et `img`. `index.html` doit être à la racine du dépôt.
+3. Clique sur **Commit changes**.
+4. Va dans **Settings → Pages**. Sous « Build and deployment », choisis **Source : Deploy from a branch**, puis la branche **main** et le dossier **/ (root)**. Clique sur **Save**.
+5. Après une ou deux minutes, le site est en ligne à l'adresse `https://TON-PSEUDO.github.io/echecs/`.
+
+Si tu as déjà un site `TON-PSEUDO.github.io`, tu peux aussi mettre ces fichiers dans un sous-dossier `echecs/` de ce dépôt.
+
+### Tester sur ton ordinateur
+
+Ouvrir `index.html` par un double-clic ne marche pas : les navigateurs bloquent les modules JavaScript en `file://`. Lance plutôt un petit serveur dans ce dossier :
+
+```
+python3 -m http.server 8000
+```
+
+Ensuite, ouvre http://localhost:8000 dans ton navigateur.
+
+## Les profils
+
+- Les profils sont enregistrés **dans le navigateur de l'appareil** (localStorage). Un profil créé sur l'ordinateur n'apparaît pas sur le téléphone.
+- Pour transférer un profil, clique sur l'icône de téléchargement de sa carte (ou passe par **Réglages → Exporter mon profil**). Ensuite, sur l'autre appareil, clique sur **Importer un profil**.
+- Si l'historique du navigateur est effacé (« données de site »), les profils sont effacés aussi. Pense à les exporter de temps en temps.
+
+## Organisation du code
+
+| Fichier | Rôle |
+|---|---|
+| `index.html` | Structure de la page |
+| `css/style.css` | Apparence |
+| `js/app.js` | Écrans, profils, déroulement d'un problème |
+| `js/board.js` | Échiquier interactif |
+| `js/puzzles.js` | Chargement des problèmes depuis Lichess et choix de la difficulté |
+| `js/rating.js` | Classement, niveaux, rangs |
+| `js/storage.js` | Enregistrement des profils (le seul fichier à réécrire pour passer à de vrais comptes en ligne) |
+| `js/sound.js` | Petits sons |
+| `js/vendor/chess.js` | Règles des échecs (bibliothèque chess.js) |
+
+Pour déboguer, ajoute `?debug` à l'adresse : l'état de l'appli est alors accessible depuis la console via `window.__echecs`.
+
+## Crédits et licences
+
+- Problèmes : [base de problèmes de Lichess](https://database.lichess.org/#puzzles), domaine public (CC0). Chargés via l'API publique de lichess.org.
+- Règles des échecs : [chess.js](https://github.com/jhlywa/chess.js), licence BSD-2 (voir `js/vendor/chess.js.LICENSE.txt`).
+- Pièces : jeu « cburnett » de Colin M.L. Burnett, licence GPLv2+.
