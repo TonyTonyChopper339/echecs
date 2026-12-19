@@ -216,7 +216,6 @@ h1, h2, h3 { line-height: 1.2; margin: 0; }
   box-shadow: 0 18px 50px rgba(0,0,0,.45), 0 0 0 1px rgba(0,0,0,.4);
   -webkit-tap-highlight-color: transparent;
 }
-.cb.interactive { cursor: pointer; }
 .cb-squares { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); }
 .cb-squares i { background: var(--sq-light); transition: background .2s; }
 .cb-squares i:nth-child(16n+2), .cb-squares i:nth-child(16n+4), .cb-squares i:nth-child(16n+6), .cb-squares i:nth-child(16n+8),
@@ -231,7 +230,8 @@ h1, h2, h3 { line-height: 1.2; margin: 0; }
 }
 .pc.noanim, .pc.dragging { transition: none; }
 .pc.moving { z-index: 5; }
-.pc.dragging { z-index: 10; filter: drop-shadow(0 6px 6px rgba(0,0,0,.35)); cursor: grabbing; }
+.pc.dragging { z-index: 10; filter: drop-shadow(0 6px 6px rgba(0,0,0,.35)); }
+html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .pc.fade { opacity: 0; }
 .pc.appear { animation: appear .25s ease-out; }
 @keyframes appear { from { opacity: 0; } }
