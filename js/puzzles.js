@@ -129,6 +129,42 @@ export class PuzzleSource {
     if (this._unseen(this._key(plan), seen).length < 10) this.refill(plan).catch(() => {});
   }
 
+  // Prépare une suite de problèmes de plus en plus difficiles pour le sprint :
+  // on rassemble les cinq paliers de difficulté, puis on monte d'environ
+  // 30 points de classement à chaque problème.
+  async sprintSequence(profile, count = 90) {
+    const plans = DIFFICULTIES.map((d) => ({ angle: 'mix', difficulty: d.key }));
+    const seen = new Set(profile.seen);
+    await Promise.allSettled(
+      plans.filter((p) => this._unseen(this._key(p), seen).length < 25).map((p) => this.refill(p))
+    );
+    const pool = [];
+    const ids = new Set();
+    for (const p of plans) {
+      for (const pz of this.cache[this._key(p)] || []) {
+        if (!ids.has(pz.id)) { ids.add(pz.id); pool.push(pz); }
+      }
+    }
+    if (pool.length < 10) throw new LichessError('Pas assez de problèmes pour un sprint', 0);
+    const start = Math.max(500, profile.rating - 450);
+    const used = new Set();
+    const seq = [];
+    for (let i = 0; i < count && used.size < pool.length; i++) {
+      const target = start + i * 30;
+      let best = null;
+      let bestScore = Infinity;
+      for (const pz of pool) {
+        if (used.has(pz.id)) continue;
+        // Petite pénalité pour un problème déjà vu, et un peu de hasard.
+        const score = Math.abs(pz.rating - target) + (seen.has(pz.id) ? 120 : 0) + Math.random() * 40;
+        if (score < bestScore) { bestScore = score; best = pz; }
+      }
+      used.add(best.id);
+      seq.push(best);
+    }
+    return seq;
+  }
+
   async next(profile) {
     const seen = new Set(profile.seen);
     const target = profile.rating;

@@ -80,7 +80,29 @@ export function normalizeProfile(p) {
       sound: p.settings?.sound !== false,
       autoNext: !!p.settings?.autoNext,
       boardTheme: p.settings?.boardTheme || 'bois',
+      sprintDuration: [60, 180, 300].includes(p.settings?.sprintDuration) ? p.settings.sprintDuration : 180,
     },
+    trophies: p.trophies && typeof p.trophies === 'object' ? p.trophies : {},
+    daily: p.daily && typeof p.daily === 'object' ? p.daily : null,
+    stats: normalizeStats(p.stats),
+  };
+}
+
+function normalizeStats(s = {}) {
+  const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+  return {
+    themes: s.themes && typeof s.themes === 'object' ? s.themes : {},
+    bestUpset: num(s.bestUpset, -9999),
+    sprintsPlayed: num(s.sprintsPlayed),
+    sprintSolved: num(s.sprintSolved),
+    sprintBest: { 60: num(s.sprintBest?.[60]), 180: num(s.sprintBest?.[180]), 300: num(s.sprintBest?.[300]) },
+    bestCombo: num(s.bestCombo),
+    dailyDone: num(s.dailyDone),
+    perfectDays: num(s.perfectDays),
+    lastDay: s.lastDay || null,
+    dayStreak: num(s.dayStreak),
+    bestDayStreak: num(s.bestDayStreak),
+    night: num(s.night),
   };
 }
 

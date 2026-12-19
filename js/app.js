@@ -4,6 +4,8 @@ import * as store from './storage.js';
 import * as R from './rating.js';
 import { PuzzleSource, themeNames } from './puzzles.js';
 import { sfx } from './sound.js';
+import { TROPHIES, checkTrophies, trophyCount } from './trophies.js';
+import { ensureDaily, applyChallenges, today } from './challenges.js';
 
 const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦉', '🐯', '🐨', '🐧', '🦄', '🐲', '🐻', '🐰', '🚀', '⭐', '👑'];
 const BOARD_THEMES = [
@@ -262,13 +264,25 @@ function openProfile(id) {
   save();
   applySettings();
   show('train');
+  ensureDaily(me);
   renderHeader();
   renderRecent();
-  game.next();
+  renderDaily();
+  renderTrophyCount();
+  setMode('train', true);
+  // Trophées déjà mérités (par exemple après une mise à jour de l'appli).
+  const fresh = checkTrophies(me);
+  if (fresh.length) {
+    save();
+    for (const t of fresh) pending.push({ kind: 'trophy', t });
+    flushNotes();
+  }
 }
 
 function goProfiles() {
   game.stop();
+  sprint.stop();
+  pending = [];
   me = null;
   renderProfiles();
   show('profiles');
@@ -418,7 +432,8 @@ $('#level-box').addEventListener('click', openStats);
 // Déroulement d'un problème
 // ---------------------------------------------------------------------------
 
-const board = new Board($('#board'), { onMove: (f, t, p) => game.userMove(f, t, p) });
+let active = null; // contrôleur qui reçoit les coups joués (problèmes ou sprint)
+const board = new Board($('#board'), { onMove: (f, t, p) => active?.userMove(f, t, p) });
 board.setPosition(new Chess(), false);
 
 const game = {
@@ -654,6 +669,7 @@ const game = {
     save();
     renderHeader(d);
     renderRecent();
+    progress({ type: 'puzzle', mode: 'train', res, puzzle: p, ratingBefore: before });
     const lvBefore = R.level(before), lvAfter = R.level(me.rating);
     if (lvAfter > lvBefore) {
       const tBefore = R.title(before), tAfter = R.title(me.rating);
@@ -788,13 +804,508 @@ const game = {
   },
 };
 
+
+// ---------------------------------------------------------------------------
+// Progression : statistiques, défis du jour, trophées
+// ---------------------------------------------------------------------------
+
+let pending = []; // notifications en attente (retenues pendant un sprint)
+
+function updateStats(ev) {
+  const s = me.stats;
+  const d = today();
+  if (s.lastDay !== d) {
+    const y = new Date();
+    y.setDate(y.getDate() - 1);
+    s.dayStreak = s.lastDay === today(y) ? s.dayStreak + 1 : 1;
+    s.lastDay = d;
+    s.bestDayStreak = Math.max(s.bestDayStreak, s.dayStreak);
+  }
+  if (ev.type === 'puzzle' && ev.res === 'win') {
+    for (const t of ev.puzzle.themes) s.themes[t] = (s.themes[t] || 0) + 1;
+    s.bestUpset = Math.max(s.bestUpset, ev.puzzle.rating - ev.ratingBefore);
+    if (new Date().getHours() < 5) s.night++;
+  }
+  if (ev.type === 'sprint') {
+    s.sprintsPlayed++;
+    s.sprintSolved += ev.score;
+    s.sprintBest[ev.duration] = Math.max(s.sprintBest[ev.duration] || 0, ev.score);
+    s.bestCombo = Math.max(s.bestCombo, ev.maxCombo);
+  }
+}
+
+function progress(ev) {
+  if (!me) return;
+  updateStats(ev);
+  const doneC = applyChallenges(me, ev);
+  if (doneC.length) {
+    me.stats.dailyDone += doneC.length;
+    if (me.daily.items.every((c) => c.done)) me.stats.perfectDays++;
+  }
+  const newT = checkTrophies(me);
+  save();
+  for (const c of doneC) pending.push({ kind: 'challenge', c });
+  for (const t of newT) pending.push({ kind: 'trophy', t });
+  renderDaily();
+  renderTrophyCount();
+  if (!sprint.running) flushNotes();
+}
+
+function flushNotes() {
+  const notes = pending;
+  pending = [];
+  notes.forEach((n, i) => {
+    setTimeout(() => {
+      if (n.kind === 'challenge') {
+        sfx.play('good');
+        toast(`<span class="toast-icon">🎯</span><span>Défi réussi !<br><b>${esc(n.c.label)}</b></span>`, 'good');
+      } else {
+        sfx.play('level');
+        confetti();
+        toast(`<span class="toast-icon">${n.t.icon}</span><span>Trophée débloqué : <b>${esc(n.t.name)}</b><br><small>${esc(n.t.desc)}</small></span>`, 'level');
+      }
+    }, 600 + i * 1100);
+  });
+}
+
+function renderDaily() {
+  if (!me) return;
+  const d = ensureDaily(me);
+  const done = d.items.filter((c) => c.done).length;
+  $('#daily-count').textContent = done === 3 ? 'Tous réussis !' : `${done}/3`;
+  $('#daily').innerHTML = d.items
+    .map((c) => `<li class="${c.done ? 'done' : ''}">
+        <span class="dicon">${c.done ? '✅' : c.icon}</span>
+        <span class="dmain"><span>${esc(c.label)}</span><span class="progress"><div style="width:${Math.round((c.progress / c.goal) * 100)}%"></div></span></span>
+        <span class="dval">${c.progress}/${c.goal}</span>
+      </li>`)
+    .join('');
+}
+
+function renderTrophyCount() {
+  if (me) $('#trophy-count').textContent = `${trophyCount(me)}/${TROPHIES.length}`;
+}
+
+function openTrophies() {
+  const n = trophyCount(me);
+  const sorted = [...TROPHIES].sort((a, b) => (me.trophies[b.id] ? 1 : 0) - (me.trophies[a.id] ? 1 : 0));
+  modal(
+    `<div class="modal-head">
+       <div><h2>Trophées</h2><p class="muted">${n} sur ${TROPHIES.length} débloqués</p></div>
+       <button class="icon-btn" data-close aria-label="Fermer">${ICON.cross}</button>
+     </div>
+     <div class="progress big"><div style="width:${(n / TROPHIES.length) * 100}%"></div></div>
+     <div class="trophy-grid">${sorted
+       .map((t) => {
+         const at = me.trophies[t.id];
+         const v = Math.max(0, Math.min(t.goal, t.value(me)));
+         return `<div class="trophy ${at ? 'on' : ''}">
+           <span class="ticon">${t.icon}</span>
+           <b>${esc(t.name)}</b>
+           <small>${esc(t.desc)}</small>
+           ${at ? `<span class="tdate">${new Date(at).toLocaleDateString('fr-FR')}</span>`
+                : `<span class="progress"><div style="width:${(v / t.goal) * 100}%"></div></span>`}
+         </div>`;
+       })
+       .join('')}</div>`,
+    { wide: true }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Modes : problèmes / sprint
+// ---------------------------------------------------------------------------
+
+let mode = 'train';
+
+function setMode(m, force = false) {
+  if (m === 'trophies') return openTrophies();
+  if (m === mode && !force) return;
+  if (sprint.running) {
+    sprint.stop();
+    flushNotes();
+  }
+  mode = m;
+  document.querySelectorAll('.mode-tab').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+  $('#panel-train').hidden = m !== 'train';
+  $('#panel-sprint').hidden = m !== 'sprint';
+  if (m === 'sprint') {
+    game.stop();
+    active = sprint;
+    sprint.setup();
+  } else {
+    sprint.stop();
+    active = game;
+    game.overlay(null);
+    game.next();
+  }
+}
+
+document.querySelector('.modebar').addEventListener('click', (e) => {
+  const b = e.target.closest('.mode-tab');
+  if (b && me) setMode(b.dataset.mode);
+});
+
+// ---------------------------------------------------------------------------
+// Mode sprint
+// ---------------------------------------------------------------------------
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmtTime = (ms) => {
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const DURATIONS = [60, 180, 300];
+const PENALTY = 10000;
+const BONUS = 3000;
+
+const sprint = {
+  token: 0,
+  running: false,
+  state: 'setup', // setup | loading | countdown | run | end
+  duration: 180,
+  endAt: 0,
+  timer: 0,
+  seq: [],
+  idx: 0,
+  score: 0,
+  combo: 0,
+  maxCombo: 0,
+  errors: 0,
+  results: [],
+  chess: null,
+  puzzle: null,
+  step: 0,
+  color: 'w',
+  newRecord: false,
+
+  stop() {
+    this.token++;
+    clearInterval(this.timer);
+    this.running = false;
+    if (this.state !== 'end') this.state = 'setup';
+  },
+
+  setup() {
+    this.stop();
+    this.state = 'setup';
+    board.setMovable(null);
+    board.setHints([]);
+    board.setOrientation('white');
+    board.setPosition(new Chess(), false);
+    board.setLastMove(null);
+    game.overlay(null);
+    this.render();
+  },
+
+  async start() {
+    const tok = ++this.token;
+    clearInterval(this.timer);
+    this.duration = me.settings.sprintDuration;
+    this.state = 'loading';
+    this.render();
+    game.overlay('<div class="spinner"></div><p>Préparation du sprint…</p>');
+    try {
+      this.seq = await source.sprintSequence(me);
+    } catch {
+      if (tok !== this.token) return;
+      this.state = 'setup';
+      this.render();
+      game.overlay(`<p><b>Impossible de préparer le sprint.</b></p>
+        <p class="muted">Vérifie ta connexion internet. Les problèmes viennent de lichess.org.</p>
+        <button class="btn primary" id="sp-retry">Réessayer</button>`);
+      $('#sp-retry').addEventListener('click', () => this.start());
+      return;
+    }
+    if (tok !== this.token) return;
+    Object.assign(this, { idx: 0, score: 0, combo: 0, maxCombo: 0, errors: 0, results: [], newRecord: false });
+    this.running = true;
+    this.state = 'countdown';
+    this.render();
+    for (const n of [3, 2, 1]) {
+      game.overlay(`<div class="countdown">${n}</div>`);
+      sfx.play('move');
+      await wait(750);
+      if (tok !== this.token) return;
+    }
+    game.overlay(null);
+    this.state = 'run';
+    this.endAt = performance.now() + this.duration * 1000;
+    this.render();
+    this.timer = setInterval(() => this.tick(), 100);
+    this.load();
+  },
+
+  remaining() {
+    return Math.max(0, this.endAt - performance.now());
+  },
+
+  tick() {
+    const r = this.remaining();
+    const el = $('#sp-timer');
+    if (el) {
+      el.textContent = fmtTime(r);
+      el.classList.toggle('low', r < 10000);
+    }
+    if (r <= 0) this.finish();
+  },
+
+  load() {
+    const tok = this.token;
+    if (this.idx >= this.seq.length) return this.finish();
+    const p = this.seq[this.idx];
+    let chess, last;
+    try {
+      chess = new Chess();
+      const moves = p.pgn.trim().split(/\s+/);
+      for (let i = 0; i < moves.length - 1; i++) chess.move(moves[i]);
+      last = moves[moves.length - 1];
+      const check = new Chess(chess.fen());
+      check.move(last);
+      for (const u of p.solution) check.move(uciMove(u));
+    } catch {
+      this.idx++;
+      return this.load();
+    }
+    this.puzzle = p;
+    this.chess = chess;
+    this.step = 0;
+    this.color = chess.turn() === 'w' ? 'b' : 'w';
+    if (!me.seen.includes(p.id)) me.seen.push(p.id);
+    board.setMovable(null);
+    board.setHints([]);
+    board.setOrientation(this.color === 'w' ? 'white' : 'black');
+    board.setPosition(chess, false);
+    board.setLastMove(null);
+    this.renderTurn();
+    setTimeout(() => {
+      if (tok !== this.token) return;
+      const mv = this.chess.move(last);
+      board.setPosition(this.chess);
+      board.setLastMove(mv.from, mv.to);
+      sfx.play(mv.captured ? 'capture' : 'move');
+      this.enable();
+    }, 300);
+  },
+
+  enable() {
+    const dests = new Map();
+    for (const m of this.chess.moves({ verbose: true })) {
+      if (!dests.has(m.from)) dests.set(m.from, []);
+      if (!dests.get(m.from).includes(m.to)) dests.get(m.from).push(m.to);
+    }
+    board.setMovable(this.color, dests);
+  },
+
+  userMove(from, to, promotion) {
+    if (this.state !== 'run' || !from) {
+      if (this.chess) board.setPosition(this.chess, false);
+      return;
+    }
+    const tok = this.token;
+    const p = this.puzzle;
+    const sol = p.solution;
+    const test = new Chess(this.chess.fen());
+    let mv;
+    try {
+      mv = test.move({ from, to, ...(promotion ? { promotion } : {}) });
+    } catch {
+      board.setPosition(this.chess, false);
+      return;
+    }
+    const right = from + to + (promotion || '') === sol[this.step] || test.isCheckmate();
+    board.setMovable(null);
+    if (right) {
+      this.chess.move({ from, to, ...(promotion ? { promotion } : {}) });
+      this.step++;
+      board.setPosition(this.chess);
+      board.setLastMove(from, to);
+      if (this.step >= sol.length || this.chess.isCheckmate()) return this.solved(to);
+      sfx.play(mv.captured ? 'capture' : 'move');
+      setTimeout(() => {
+        if (tok !== this.token) return;
+        const reply = this.chess.move(uciMove(sol[this.step]));
+        this.step++;
+        board.setPosition(this.chess);
+        board.setLastMove(reply.from, reply.to);
+        sfx.play(reply.captured ? 'capture' : 'move');
+        this.enable();
+      }, 250);
+    } else {
+      board.setPosition(test);
+      board.setLastMove(from, to);
+      board.flash(to, 'bad');
+      sfx.play('bad');
+      this.errors++;
+      this.combo = 0;
+      this.endAt -= PENALTY;
+      this.bump('−10 s', 'down');
+      this.results.push({ id: p.id, r: p.rating, ok: false });
+      this.renderHud();
+      setTimeout(() => {
+        if (tok !== this.token) return;
+        this.idx++;
+        this.load();
+      }, 500);
+    }
+  },
+
+  solved(sq) {
+    const tok = this.token;
+    const p = this.puzzle;
+    sfx.play('good');
+    board.flash(sq, 'good');
+    this.score++;
+    this.combo++;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    if (this.combo % 5 === 0) {
+      this.endAt += BONUS;
+      this.bump('+3 s', 'up');
+    }
+    this.results.push({ id: p.id, r: p.rating, ok: true });
+    progress({ type: 'puzzle', mode: 'sprint', res: 'win', puzzle: p, ratingBefore: me.rating });
+    this.renderHud();
+    setTimeout(() => {
+      if (tok !== this.token) return;
+      this.idx++;
+      this.load();
+    }, 300);
+  },
+
+  finish() {
+    if (this.state !== 'run') return;
+    clearInterval(this.timer);
+    this.token++;
+    this.state = 'end';
+    board.setMovable(null);
+    const prev = me.stats.sprintBest[this.duration] || 0;
+    this.newRecord = this.score > prev;
+    progress({ type: 'sprint', duration: this.duration, score: this.score, maxCombo: this.maxCombo });
+    this.running = false;
+    if (this.newRecord) {
+      sfx.play('level');
+      confetti();
+    } else sfx.play('win');
+    this.render();
+    flushNotes();
+  },
+
+  bump(text, kind) {
+    const el = $('#sp-bump');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'bump ' + kind;
+    void el.offsetWidth;
+    el.classList.add('show');
+  },
+
+  renderTurn() {
+    const t = $('#sp-turn');
+    if (!t) return;
+    t.className = 'turn ' + (this.color === 'w' ? 'white' : 'black');
+    t.lastElementChild.textContent = `Tu joues les ${this.color === 'w' ? 'Blancs' : 'Noirs'}`;
+  },
+
+  chips() {
+    return this.results
+      .map((x) => `<a class="chip ${x.ok ? 'win' : 'loss'}" href="https://lichess.org/training/${esc(x.id)}" target="_blank" rel="noopener" title="Problème classé ${x.r}">${x.ok ? ICON.check : ICON.cross}</a>`)
+      .join('');
+  },
+
+  renderHud() {
+    if (this.state !== 'run') return;
+    $('#sp-score').textContent = this.score;
+    $('#sp-combo').textContent = this.combo;
+    $('#sp-meter').style.width = ((this.combo % 5) / 5) * 100 + '%';
+    $('#sp-next-bonus').textContent = `Encore ${5 - (this.combo % 5)} pour +3 s`;
+    $('#sp-results').innerHTML = this.chips();
+  },
+
+  render() {
+    const el = $('#panel-sprint');
+    const best = me.stats.sprintBest[me.settings.sprintDuration] || 0;
+    const dur = me.settings.sprintDuration;
+    if (this.state === 'setup' || this.state === 'loading') {
+      el.innerHTML = `
+        <div class="card sprint-card">
+          <div class="sprint-title">
+            <span class="bolt"><svg viewBox="0 0 24 24" class="ico"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
+            <h2>Sprint</h2>
+          </div>
+          <p class="muted">Résous un maximum de problèmes avant la fin du chrono. Ils commencent faciles et deviennent de plus en plus durs.</p>
+          <ul class="rules">
+            <li><span class="rule-ico bad">${ICON.cross}</span>Une erreur : <b>−10 secondes</b>, et on passe au suivant</li>
+            <li><span class="rule-ico good">🔥</span>5 réussites d’affilée : <b>+3 secondes</b></li>
+            <li><span class="rule-ico">±</span>Le sprint ne change pas tes points</li>
+          </ul>
+          <div class="seg" id="sp-durations">${DURATIONS.map((d) => `<button data-d="${d}" class="${d === dur ? 'on' : ''}">${d / 60} min</button>`).join('')}</div>
+          <div class="record-line">Ton record en ${dur / 60} min : <b>${best}</b></div>
+          <button class="btn primary big" id="sp-start" ${this.state === 'loading' ? 'disabled' : ''}>
+            ${this.state === 'loading' ? 'Préparation…' : 'C’est parti !'}
+          </button>
+        </div>`;
+    } else if (this.state === 'countdown' || this.state === 'run') {
+      el.innerHTML = `
+        <div class="card hud">
+          <div class="hud-top">
+            <div id="sp-timer" class="timer">${fmtTime(this.duration * 1000)}</div>
+            <span id="sp-bump" class="bump"></span>
+          </div>
+          <div class="hud-stats">
+            <div><b id="sp-score">${this.score}</b><small>résolus</small></div>
+            <div><b id="sp-combo">${this.combo}</b><small>combo</small></div>
+            <div><b>${best}</b><small>record</small></div>
+          </div>
+          <div class="combo-meter"><div id="sp-meter"></div></div>
+          <div class="muted small center" id="sp-next-bonus">Encore 5 pour +3 s</div>
+          <div class="turn" id="sp-turn"><span class="turn-dot"></span><span></span></div>
+          <div class="recent" id="sp-results">${this.chips()}</div>
+          <button class="btn ghost small" id="sp-stop">Arrêter le sprint</button>
+        </div>`;
+      this.renderTurn();
+    } else {
+      const hardest = Math.max(0, ...this.results.filter((x) => x.ok).map((x) => x.r));
+      el.innerHTML = `
+        <div class="card sprint-end">
+          <p class="muted">Sprint de ${this.duration / 60} min terminé</p>
+          <div class="big-score">${this.score}</div>
+          <div class="big-label">problème${this.score > 1 ? 's' : ''} résolu${this.score > 1 ? 's' : ''}</div>
+          ${this.newRecord ? '<div class="record-badge">🏆 Nouveau record !</div>' : `<div class="muted center">Ton record : ${me.stats.sprintBest[this.duration]}</div>`}
+          <div class="stats-grid">
+            <div><b>${this.maxCombo}</b><small>meilleur combo</small></div>
+            <div><b>${this.errors}</b><small>erreur${this.errors > 1 ? 's' : ''}</small></div>
+            <div><b>${hardest || '—'}</b><small>le plus dur réussi</small></div>
+          </div>
+          ${this.results.length ? `<div class="recent">${this.chips()}</div>` : ''}
+          <div class="actions">
+            <button class="btn primary" id="sp-again">Rejouer</button>
+            <button class="btn" id="sp-back">Problèmes</button>
+          </div>
+        </div>`;
+    }
+  },
+};
+
+$('#panel-sprint').addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t || !me) return;
+  if (t.id === 'sp-start' || t.id === 'sp-again') sprint.start();
+  else if (t.id === 'sp-stop') sprint.finish();
+  else if (t.id === 'sp-back') setMode('train');
+  else if (t.dataset.d) {
+    me.settings.sprintDuration = +t.dataset.d;
+    save();
+    sprint.render();
+  }
+});
+
 $('#btn-hint').addEventListener('click', () => game.hint());
 $('#btn-solution').addEventListener('click', () => game.showSolution());
 $('#btn-next').addEventListener('click', () => game.skipOrNext());
 $('#btn-retry').addEventListener('click', () => game.retry());
 
 document.addEventListener('keydown', (e) => {
-  if (!me || $('#modal-root').children.length || e.target.matches('input, textarea')) return;
+  if (!me || mode !== 'train' || $('#modal-root').children.length || e.target.matches('input, textarea')) return;
   if (e.key === 'Enter' || e.key === 'n') {
     if (game.state === 'done' || game.state === 'error') { e.preventDefault(); game.next(); }
   } else if (e.key === 'h' || e.key === 'i') game.hint();
@@ -815,4 +1326,4 @@ function start() {
 start();
 
 // Pour déboguer : ajoute ?debug à l'adresse pour accéder à l'état depuis la console.
-if (new URLSearchParams(location.search).has('debug')) window.__echecs = { game, board, get me() { return me; } };
+if (new URLSearchParams(location.search).has('debug')) window.__echecs = { game, sprint, board, source, get me() { return me; } };
