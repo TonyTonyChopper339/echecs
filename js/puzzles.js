@@ -129,9 +129,10 @@ export class PuzzleSource {
     if (this._unseen(this._key(plan), seen).length < 10) this.refill(plan).catch(() => {});
   }
 
-  // Prépare une suite de problèmes de plus en plus difficiles pour le sprint :
-  // on rassemble les cinq paliers de difficulté, puis on monte d'environ
-  // 30 points de classement à chaque problème.
+  // Prépare une suite de problèmes de plus en plus difficiles pour le sprint,
+  // la même progression pour tout le monde (comme le Puzzle Rush de Chess.com) :
+  // on rassemble les cinq paliers de difficulté, on part des plus faciles et on
+  // monte d'environ 30 points de classement à chaque problème.
   async sprintSequence(profile, count = 90) {
     const plans = DIFFICULTIES.map((d) => ({ angle: 'mix', difficulty: d.key }));
     const seen = new Set(profile.seen);
@@ -146,7 +147,7 @@ export class PuzzleSource {
       }
     }
     if (pool.length < 10) throw new LichessError('Pas assez de problèmes pour un sprint', 0);
-    const start = Math.max(500, profile.rating - 450);
+    const start = 600; // identique pour tous les joueurs : les scores se comparent
     const used = new Set();
     const seq = [];
     for (let i = 0; i < count && used.size < pool.length; i++) {

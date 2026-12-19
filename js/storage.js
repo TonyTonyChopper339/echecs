@@ -84,7 +84,7 @@ export function normalizeProfile(p) {
       soundSet: typeof p.settings?.soundSet === 'string' ? p.settings.soundSet : 'bois',
       boardTheme: p.settings?.boardTheme || 'bois',
       pieceSet: typeof p.settings?.pieceSet === 'string' ? p.settings.pieceSet : 'cburnett',
-      sprintDuration: [60, 180, 300, 0].includes(p.settings?.sprintDuration) ? p.settings.sprintDuration : 180,
+      sprintDuration: [180, 300, 0].includes(p.settings?.sprintDuration) ? p.settings.sprintDuration : 180,
     },
     trophies: p.trophies && typeof p.trophies === 'object' ? p.trophies : {},
     daily: p.daily && typeof p.daily === 'object' ? p.daily : null,

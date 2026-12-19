@@ -1275,11 +1275,12 @@ const fmtTime = (ms) => {
   const s = Math.ceil(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
-const DURATIONS = [60, 180, 300, 0]; // 0 = illimité : pas de chrono, 3 erreurs et c'est fini
+// Règles façon Puzzle Rush de Chess.com : 3 min, 5 min ou Survie (sans chrono).
+// Dans tous les modes, 3 erreurs et c'est fini.
+const DURATIONS = [180, 300, 0];
 const LIVES = 3;
-const durLabel = (d) => (d ? `${d / 60} min` : 'Illimité');
-const PENALTY = 10000;
-const BONUS = 3000;
+const durLabel = (d) => (d ? `${d / 60} min` : 'Survie');
+const modeName = (d) => (d ? `${d / 60} min` : 'Survie');
 
 const sprint = {
   token: 0,
@@ -1468,14 +1469,9 @@ const sprint = {
       this.errors++;
       this.combo = 0;
       this.results.push({ id: p.id, r: p.rating, ok: false });
-      if (this.duration) {
-        this.endAt -= PENALTY;
-        this.bump('−10 s', 'down');
-      } else {
-        this.bump('−1 vie', 'down');
-      }
+      this.bump('−1 vie', 'down');
       this.renderHud();
-      const over = !this.duration && this.errors >= LIVES;
+      const over = this.errors >= LIVES;
       setTimeout(() => {
         if (tok !== this.token) return;
         if (over) return this.finish();
@@ -1494,10 +1490,6 @@ const sprint = {
     this.score++;
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    if (this.duration && this.combo % 5 === 0) {
-      this.endAt += BONUS;
-      this.bump('+3 s', 'up');
-    }
     this.results.push({ id: p.id, r: p.rating, ok: true });
     progress({ type: 'puzzle', mode: 'sprint', res: 'win', puzzle: p, ratingBefore: me.rating, ms: this.playStart ? performance.now() - this.playStart : 0 });
     this.renderHud();
@@ -1558,12 +1550,7 @@ const sprint = {
     if (this.state !== 'run') return;
     $('#sp-score').textContent = this.score;
     $('#sp-combo').textContent = this.combo;
-    if (this.duration) {
-      $('#sp-meter').style.width = ((this.combo % 5) / 5) * 100 + '%';
-      $('#sp-next-bonus').textContent = `Encore ${5 - (this.combo % 5)} pour +3 s`;
-    } else {
-      $('#sp-timer').innerHTML = this.hearts();
-    }
+    $('#sp-lives').innerHTML = this.hearts();
     $('#sp-results').innerHTML = this.chips();
   },
 
@@ -1578,19 +1565,14 @@ const sprint = {
             <span class="bolt"><svg viewBox="0 0 24 24" class="ico"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
             <h2>Sprint</h2>
           </div>
-          ${dur ? `<p class="muted">Résous un maximum de problèmes avant la fin du chrono. Ils commencent faciles et deviennent de plus en plus durs.</p>
-          <ul class="rules">
-            <li><span class="rule-ico bad">${ICON.cross}</span>Une erreur : <b>−10 secondes</b>, et on passe au suivant</li>
-            <li><span class="rule-ico good">🔥</span>5 réussites d’affilée : <b>+3 secondes</b></li>
-            <li><span class="rule-ico">±</span>Le sprint ne change pas tes points</li>
-          </ul>` : `<p class="muted">Pas de chrono : enchaîne les problèmes, de plus en plus durs, aussi loin que possible.</p>
+          <p class="muted">${dur ? `Résous un maximum de problèmes en ${dur / 60} minutes.` : 'Pas de chrono : prends ton temps et va le plus loin possible.'} Les mêmes règles pour tout le monde : on commence très facile, puis chaque problème est plus dur que le précédent.</p>
           <ul class="rules">
             <li><span class="rule-ico heart-ico">♥</span>Tu as <b>3 vies</b> : chaque erreur en coûte une</li>
-            <li><span class="rule-ico bad">${ICON.cross}</span><b>3 erreurs</b> et le sprint est terminé</li>
+            <li><span class="rule-ico bad">${ICON.cross}</span><b>3 erreurs</b> et le sprint est terminé${dur ? ', même s’il reste du temps' : ''}</li>
             <li><span class="rule-ico">±</span>Le sprint ne change pas tes points</li>
-          </ul>`}
-          <div class="seg four" id="sp-durations">${DURATIONS.map((d) => `<button data-d="${d}" class="${d === dur ? 'on' : ''}">${durLabel(d)}</button>`).join('')}</div>
-          <div class="record-line">Ton record ${dur ? `en ${dur / 60} min` : 'en illimité'} : <b>${best}</b></div>
+          </ul>
+          <div class="seg" id="sp-durations">${DURATIONS.map((d) => `<button data-d="${d}" class="${d === dur ? 'on' : ''}">${durLabel(d)}</button>`).join('')}</div>
+          <div class="record-line">Ton record en ${modeName(dur)} : <b>${best}</b></div>
           <button class="btn primary big" id="sp-start" ${this.state === 'loading' ? 'disabled' : ''}>
             ${this.state === 'loading' ? 'Préparation…' : 'C’est parti !'}
           </button>
@@ -1599,7 +1581,7 @@ const sprint = {
       el.innerHTML = `
         <div class="card hud">
           <div class="hud-top">
-            <div id="sp-timer" class="timer ${this.duration ? '' : 'lives'}">${this.duration ? fmtTime(this.duration * 1000) : this.hearts()}</div>
+            ${this.duration ? `<div id="sp-timer" class="timer">${fmtTime(this.duration * 1000)}</div>` : ''}
             <span id="sp-bump" class="bump"></span>
           </div>
           <div class="hud-stats">
@@ -1607,8 +1589,7 @@ const sprint = {
             <div><b id="sp-combo">${this.combo}</b><small>combo</small></div>
             <div><b>${best}</b><small>record</small></div>
           </div>
-          ${this.duration ? `<div class="combo-meter"><div id="sp-meter"></div></div>
-          <div class="muted small center" id="sp-next-bonus">Encore 5 pour +3 s</div>` : ''}
+          <div class="lives-row" id="sp-lives">${this.hearts()}</div>
           <div class="turn" id="sp-turn"><span class="turn-dot"></span><span></span></div>
           <div class="recent" id="sp-results">${this.chips()}</div>
           <button class="btn ghost small" id="sp-stop">Arrêter le sprint</button>
@@ -1618,7 +1599,7 @@ const sprint = {
       const hardest = Math.max(0, ...this.results.filter((x) => x.ok).map((x) => x.r));
       el.innerHTML = `
         <div class="card sprint-end">
-          <p class="muted">${this.duration ? `Sprint de ${this.duration / 60} min terminé` : this.errors >= LIVES ? 'Plus de vies : sprint illimité terminé' : 'Sprint illimité terminé'}</p>
+          <p class="muted">${this.errors >= LIVES ? '3 erreurs : sprint terminé' : this.duration ? 'Temps écoulé !' : 'Sprint terminé'} · ${modeName(this.duration)}</p>
           <div class="big-score">${this.score}</div>
           <div class="big-label">problème${this.score > 1 ? 's' : ''} résolu${this.score > 1 ? 's' : ''}</div>
           ${this.newRecord ? '<div class="record-badge">🏆 Nouveau record !</div>' : `<div class="muted center">Ton record : ${me.stats.sprintBest[this.duration]}</div>`}
