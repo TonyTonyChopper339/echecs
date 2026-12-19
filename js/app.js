@@ -6,6 +6,9 @@ import { PuzzleSource, themeNames } from './puzzles.js';
 import { sfx, SOUND_SETS } from './sound.js';
 import { TROPHIES, checkTrophies, trophyCount } from './trophies.js';
 import { ensureDaily, applyChallenges, today } from './challenges.js';
+import { Engine, formatEval, whiteShare, pvToSan } from './engine.js';
+
+const engine = new Engine();
 
 const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦉', '🐯', '🐨', '🐧', '🦄', '🐲', '🐻', '🐰', '🚀', '⭐', '👑'];
 const BOARD_THEMES = [
@@ -505,6 +508,7 @@ const game = {
   stop() {
     this.token++;
     clearInterval(this.retryTimer);
+    this.closeAnalysis(true);
     this.state = 'idle';
     board.setMovable(null);
     board.setPremovable(null);
@@ -514,6 +518,8 @@ const game = {
     if (!me) return;
     const tok = ++this.token;
     clearInterval(this.retryTimer);
+    clearTimeout(this.autoTimer);
+    this.closeAnalysis(true);
     this.state = 'loading';
     this.updateButtons();
     board.setMovable(null);
@@ -605,6 +611,125 @@ const game = {
     board.playPremove(); // joue aussitôt le coup préparé, s'il est légal
   },
 
+  // --- Analyse avec Stockfish ---
+  openAnalysis() {
+    if (this.state !== 'done') return;
+    clearTimeout(this.autoTimer);
+    const h = this.viewIdx !== null ? this.history[this.viewIdx] : { fen: this.chess.fen(), last: this.history.at(-1)?.last };
+    this.state = 'analysis';
+    this.aHist = [{ fen: h.fen, last: h.last }];
+    this.aIdx = 0;
+    $('#analysis').hidden = false;
+    $('#evalbar').hidden = false;
+    $('#evalbar').classList.toggle('flip', board.orientation === 'black');
+    $('#an-lines').innerHTML = '<div class="an-msg">Chargement de Stockfish…</div>';
+    $('#an-depth').textContent = '';
+    this.updateButtons();
+    this.showAnalysisPos();
+  },
+
+  closeAnalysis(silent = false) {
+    if (this.state !== 'analysis' && $('#analysis').hidden) return;
+    engine.stop();
+    $('#analysis').hidden = true;
+    $('#evalbar').hidden = true;
+    board.setAutoShapes([]);
+    if (silent) return;
+    this.state = 'done';
+    this.viewIdx = null;
+    board.setMovable(null);
+    board.setPosition(this.chess);
+    this.restoreLastMove();
+    this.updateButtons();
+  },
+
+  analysisMove(from, to, promotion) {
+    const c = new Chess(this.aHist[this.aIdx].fen);
+    let mv;
+    try {
+      mv = c.move({ from, to, ...(promotion ? { promotion } : {}) });
+    } catch {
+      return this.showAnalysisPos();
+    }
+    this.aHist = this.aHist.slice(0, this.aIdx + 1);
+    this.aHist.push({ fen: c.fen(), last: [from, to] });
+    this.aIdx++;
+    sfx.play(mv.captured ? 'capture' : 'move');
+    this.showAnalysisPos();
+  },
+
+  analysisNav(where) {
+    const n = this.aHist.length;
+    let i = where === 'first' ? 0 : where === 'last' ? n - 1 : this.aIdx + (where === 'prev' ? -1 : 1);
+    i = Math.max(0, Math.min(n - 1, i));
+    if (i === this.aIdx) return;
+    this.aIdx = i;
+    sfx.play('move');
+    this.showAnalysisPos();
+  },
+
+  showAnalysisPos() {
+    const h = this.aHist[this.aIdx];
+    const c = new Chess(h.fen);
+    board.setPosition(c);
+    board.setLastMove(h.last?.[0], h.last?.[1]);
+    const dests = new Map();
+    for (const m of c.moves({ verbose: true })) {
+      if (!dests.has(m.from)) dests.set(m.from, []);
+      if (!dests.get(m.from).includes(m.to)) dests.get(m.from).push(m.to);
+    }
+    board.setMovable(c.turn(), dests); // en analyse, on joue les deux camps
+    board.setAutoShapes([]);
+    this.updateNav();
+    if (c.isGameOver()) {
+      engine.stop();
+      const msg = c.isCheckmate() ? `Échec et mat : les ${c.turn() === 'w' ? 'Noirs' : 'Blancs'} gagnent.` : 'Partie nulle (pat ou répétition).';
+      $('#an-lines').innerHTML = `<div class="an-msg">${msg}</div>`;
+      $('#an-depth').textContent = '';
+      this.setEvalBar(c.isCheckmate() ? { mate: c.turn() === 'w' ? -1 : 1, cp: null } : { cp: 0, mate: null });
+      return;
+    }
+    engine.onUpdate = (lines, depth) => this.renderAnalysis(h.fen, lines, depth);
+    engine.analyse(h.fen).catch(() => {
+      $('#an-lines').innerHTML = '<div class="an-msg">Stockfish n’a pas pu démarrer sur cet appareil.</div>';
+    });
+  },
+
+  renderAnalysis(fen, lines, depth) {
+    if (this.state !== 'analysis' || this.aHist[this.aIdx].fen !== fen) return;
+    $('#an-depth').textContent = depth ? `profondeur ${depth}` : '';
+    $('#an-lines').innerHTML = lines
+      .map((l, i) => {
+        const neg = l.mate !== null ? l.mate < 0 : l.cp < 0;
+        return `<button class="an-line" data-i="${i}"><span class="an-eval ${neg ? 'neg' : ''}">${formatEval(l)}</span><span class="an-pv">${esc(pvToSan(fen, l.pv))}</span></button>`;
+      })
+      .join('');
+    this.setEvalBar(lines[0]);
+    board.setAutoShapes(
+      lines.map((l, i) => ({
+        from: l.pv[0]?.slice(0, 2),
+        to: l.pv[0]?.slice(2, 4),
+        opacity: i === 0 ? 0.75 : 0.35,
+        scale: i === 0 ? 1 : 0.7,
+      })).filter((a) => a.from).reverse()
+    );
+    this.anLines = lines;
+  },
+
+  setEvalBar(line) {
+    const share = whiteShare(line);
+    const bar = $('#evalbar');
+    bar.querySelector('.eb-white').style.height = share + '%';
+    bar.querySelector('.eb-text').textContent = formatEval(line).replace('+', '');
+    bar.classList.toggle('black-better', share < 50);
+  },
+
+  playLine(i) {
+    const l = this.anLines?.[+i];
+    const u = l?.pv[0];
+    if (u) this.analysisMove(u.slice(0, 2), u.slice(2, 4), u[4]);
+  },
+
   // --- Revoir les coups (flèches ◀ ▶) ---
   snap(mv) {
     this.history.push({ fen: this.chess.fen(), last: mv ? [mv.from, mv.to] : null });
@@ -613,6 +738,7 @@ const game = {
   },
 
   nav(where) {
+    if (this.state === 'analysis') return this.analysisNav(where);
     const n = this.history?.length || 0;
     if (!n || this.state === 'loading' || this.state === 'error') return;
     const cur = this.viewIdx ?? n - 1;
@@ -640,12 +766,13 @@ const game = {
   },
 
   updateNav() {
-    const n = this.history?.length || 0;
-    const cur = this.viewIdx ?? n - 1;
+    const an = this.state === 'analysis';
+    const n = an ? this.aHist.length : this.history?.length || 0;
+    const cur = an ? this.aIdx : this.viewIdx ?? n - 1;
     const off = !n || this.state === 'loading';
     $('#nav-first').disabled = $('#nav-prev').disabled = off || cur <= 0;
     $('#nav-next').disabled = $('#nav-last').disabled = off || cur >= n - 1;
-    $('#nav-moves').classList.toggle('viewing', this.viewIdx !== null);
+    $('#nav-moves').classList.toggle('viewing', !an && this.viewIdx !== null);
   },
 
   restoreLastMove() {
@@ -654,6 +781,7 @@ const game = {
   },
 
   userMove(from, to, promotion) {
+    if (this.state === 'analysis') return this.analysisMove(from, to, promotion);
     if (this.state !== 'play' || !from) {
       board.setPosition(this.chess, false);
       return;
@@ -843,6 +971,7 @@ const game = {
 
   retry() {
     if (!this.puzzle) return;
+    this.closeAnalysis(true);
     this.token++;
     this.load(this.puzzle, true);
   },
@@ -877,10 +1006,11 @@ const game = {
     this.updateNav();
     $('#btn-hint').disabled = s !== 'play' || this.hintLevel >= 2;
     $('#btn-solution').disabled = s !== 'play';
-    $('#btn-retry').hidden = s !== 'done';
+    $('#btn-retry').hidden = s !== 'done' && s !== 'analysis';
+    $('#btn-analyse').hidden = s !== 'done';
     const next = $('#btn-next');
     next.disabled = s === 'loading' || s === 'replay';
-    const finished = s === 'done' || s === 'error';
+    const finished = s === 'done' || s === 'error' || s === 'analysis';
     next.classList.toggle('primary', finished);
     next.firstChild.textContent = finished || this.recorded ? 'Suivant ' : 'Passer ';
     next.title = finished || this.recorded ? 'Problème suivant (touche Entrée)' : 'Passer ce problème (compte comme raté)';
@@ -1443,6 +1573,12 @@ $('#btn-hint').addEventListener('click', () => game.hint());
 $('#btn-solution').addEventListener('click', () => game.showSolution());
 $('#btn-next').addEventListener('click', () => game.skipOrNext());
 $('#btn-retry').addEventListener('click', () => game.retry());
+$('#btn-analyse').addEventListener('click', () => game.openAnalysis());
+$('#an-close').addEventListener('click', () => game.closeAnalysis());
+$('#an-lines').addEventListener('click', (e) => {
+  const b = e.target.closest('.an-line');
+  if (b) game.playLine(b.dataset.i);
+});
 $('#nav-moves').addEventListener('click', (e) => {
   const b = e.target.closest('[data-nav]');
   if (b) game.nav(b.dataset.nav);
@@ -1451,7 +1587,7 @@ $('#nav-moves').addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (!me || mode !== 'train' || $('#modal-root').children.length || e.target.matches('input, textarea')) return;
   if (e.key === 'Enter' || e.key === 'n') {
-    if (game.state === 'done' || game.state === 'error') { e.preventDefault(); game.next(); }
+    if (game.state === 'done' || game.state === 'error' || game.state === 'analysis') { e.preventDefault(); game.next(); }
   } else if (e.key === 'h' || e.key === 'i') game.hint();
   else if (e.key === 'ArrowLeft') { e.preventDefault(); game.nav('prev'); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); game.nav('next'); }

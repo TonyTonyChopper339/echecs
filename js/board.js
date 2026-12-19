@@ -11,7 +11,7 @@ function pieceUrl(code) {
 
 // Flèches et cases surlignées au clic droit, façon Chess.com.
 // Sans touche : flèche orange / case rouge. Maj : vert. Ctrl (ou Cmd) : rouge. Alt : bleu.
-const ARROW_COLORS = { main: '#ffaa00', green: '#9fcf3f', red: '#f2543d', blue: '#48c1f9' };
+const ARROW_COLORS = { main: '#ffaa00', green: '#9fcf3f', red: '#f2543d', blue: '#48c1f9', engine: '#2f7de1' };
 const SQUARE_COLORS = {
   main: 'rgba(235, 97, 80, .8)',
   green: 'rgba(172, 206, 89, .8)',
@@ -38,6 +38,7 @@ export class Board {
     this.premovable = null; // { color } : on peut préparer un coup pendant le tour adverse
     this.premove = null; // [from, to]
     this.shapes = []; // flèches et cercles : { from, to, brush }
+    this.autoShapes = []; // flèches du moteur : { from, to, opacity, scale }
     this.drawing = null;
     this.selected = null;
     this.lastMove = null;
@@ -230,6 +231,11 @@ export class Board {
     this.onMove?.(from, to, promotion);
     return true;
   }
+  // Flèches posées par l'appli (meilleurs coups du moteur), sous celles du joueur.
+  setAutoShapes(list) {
+    this.autoShapes = list || [];
+    this._renderShapes();
+  }
   clearShapes() {
     if (!this.shapes.length && !this.drawing) return;
     this.shapes = [];
@@ -277,7 +283,16 @@ export class Board {
 
   _renderShapes() {
     const list = this.drawing ? [...this.shapes, this.drawing] : this.shapes;
-    this.shapesEl.innerHTML = list
+    const auto = this.autoShapes
+      .filter((sh) => sh.from !== sh.to)
+      .map((sh) => {
+        const polys = this._arrow(sh.from, sh.to, sh.scale || 1)
+          .map((pts) => `<polygon points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}"/>`)
+          .join('');
+        return `<g fill="${ARROW_COLORS.engine}" opacity="${sh.opacity ?? 0.7}">${polys}</g>`;
+      })
+      .join('');
+    this.shapesEl.innerHTML = auto + list
       .filter((sh) => sh.from !== sh.to)
       .map((sh) => {
         const polys = this._arrow(sh.from, sh.to)
@@ -292,7 +307,7 @@ export class Board {
 
   // Renvoie les polygones d'une flèche. Pour un saut de cavalier, la flèche
   // fait un L : d'abord la grande branche (2 cases), puis la petite.
-  _arrow(from, to) {
+  _arrow(from, to, scale = 1) {
     const center = (sq) => {
       const [x, y] = this._xy(sq);
       return [x * 100 + 50, y * 100 + 50];
@@ -302,23 +317,23 @@ export class Board {
     const fx = Math.abs(bx - ax) / 100;
     const fy = Math.abs(by - ay) / 100;
     const knight = (fx === 1 && fy === 2) || (fx === 2 && fy === 1);
-    if (!knight) return [this._straight(ax, ay, bx, by, TAIL_OFFSET, true)];
+    if (!knight) return [this._straight(ax, ay, bx, by, TAIL_OFFSET, true, 0, scale)];
     const [cx, cy] = fx > fy ? [bx, ay] : [ax, by];
     return [
       // 1re branche, prolongée d'une demi-épaisseur pour remplir le coin
-      this._straight(ax, ay, cx, cy, TAIL_OFFSET, false, SHAFT / 2),
+      this._straight(ax, ay, cx, cy, TAIL_OFFSET, false, (SHAFT * scale) / 2, scale),
       // 2e branche, avec la pointe
-      this._straight(cx, cy, bx, by, -SHAFT / 2, true),
+      this._straight(cx, cy, bx, by, (-SHAFT * scale) / 2, true, 0, scale),
     ];
   }
 
-  _straight(x1, y1, x2, y2, startOff, head, endExt = 0) {
+  _straight(x1, y1, x2, y2, startOff, head, endExt = 0, scale = 1) {
     const len = Math.hypot(x2 - x1, y2 - y1);
     const ux = (x2 - x1) / len;
     const uy = (y2 - y1) / len;
     const nx = -uy;
     const ny = ux;
-    const h = SHAFT / 2;
+    const h = (SHAFT * scale) / 2;
     const sx = x1 + ux * startOff;
     const sy = y1 + uy * startOff;
     if (!head) {
@@ -326,9 +341,9 @@ export class Board {
       const ey = y2 + uy * endExt;
       return [[sx + nx * h, sy + ny * h], [ex + nx * h, ey + ny * h], [ex - nx * h, ey - ny * h], [sx - nx * h, sy - ny * h]];
     }
-    const hx = x2 - ux * HEAD_L;
-    const hy = y2 - uy * HEAD_L;
-    const H = HEAD_W / 2;
+    const hx = x2 - ux * HEAD_L * scale;
+    const hy = y2 - uy * HEAD_L * scale;
+    const H = (HEAD_W * scale) / 2;
     return [
       [sx + nx * h, sy + ny * h],
       [hx + nx * h, hy + ny * h],
