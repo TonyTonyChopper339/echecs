@@ -231,10 +231,10 @@ h1, h2, h3 { line-height: 1.2; margin: 0; }
 }
 .pc.noanim, .pc.dragging { transition: none; }
 .pc.moving { z-index: 5; }
-.pc.dragging { z-index: 10; scale: 1.15; filter: drop-shadow(0 6px 6px rgba(0,0,0,.35)); }
+.pc.dragging { z-index: 10; filter: drop-shadow(0 6px 6px rgba(0,0,0,.35)); cursor: grabbing; }
 .pc.fade { opacity: 0; }
 .pc.appear { animation: appear .25s ease-out; }
-@keyframes appear { from { opacity: 0; scale: .6; } }
+@keyframes appear { from { opacity: 0; } }
 
 .cb-marks .last { background: rgba(155, 199, 0, .38); }
 .cb-marks .selected { background: rgba(20, 85, 30, .5); }
