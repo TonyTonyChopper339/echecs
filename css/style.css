@@ -174,17 +174,18 @@ h1, h2, h3 { line-height: 1.2; margin: 0; }
 .objective { color: var(--muted); margin: 4px 0 0 28px; }
 .turn:has(#turn-text:empty) { display: none; }
 .feedback {
-  min-height: 52px; margin: 14px 0; padding: 12px 14px; border-radius: 10px;
+  min-height: 48px; margin: 14px 0 0; padding: 12px 14px; border-radius: 10px;
   background: var(--surface-2); color: var(--muted); display: flex; align-items: center;
   transition: background .2s, color .2s;
 }
-.feedback:empty::before { content: 'Joue ton coup sur l’échiquier.'; }
+.feedback:empty { display: none; }
 .feedback.good { background: rgba(127,178,74,.14); color: #b7dd8f; }
 .feedback.win { background: rgba(127,178,74,.22); color: #c9eba4; font-weight: 600; }
 .feedback.bad { background: rgba(224,97,79,.15); color: #f2a497; }
 .feedback.info { background: rgba(90,169,230,.14); color: #a9d3f3; }
 .feedback.neutral { background: var(--surface-2); color: var(--text); }
 .feedback b { margin-left: 6px; }
+.objective + .actions, .turn + .actions { margin-top: 14px; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .actions #btn-next { grid-column: 1 / -1; }
 .actions #btn-retry:not([hidden]) + #btn-next { grid-column: auto; }
