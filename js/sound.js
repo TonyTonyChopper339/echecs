@@ -10,17 +10,32 @@ function audio() {
   return ctx;
 }
 
-function knock(ac, t, freq, gain) {
-  const len = 0.05;
-  const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * len), ac.sampleRate);
+// « Toc » de pièce en bois : une note grave très courte dont la hauteur
+// retombe aussitôt, plus un léger clic d'attaque, sans souffle.
+function wood(ac, t, { from, to, dur, gain }) {
+  const o = ac.createOscillator();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ac.destination);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
+function tick(ac, t, gain) {
+  const len = Math.floor(ac.sampleRate * 0.006);
+  const buf = ac.createBuffer(1, len, ac.sampleRate);
   const data = buf.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
   const src = ac.createBufferSource();
   src.buffer = buf;
   const f = ac.createBiquadFilter();
-  f.type = 'bandpass';
-  f.frequency.value = freq;
-  f.Q.value = 1.2;
+  f.type = 'lowpass';
+  f.frequency.value = 2500;
   const g = ac.createGain();
   g.gain.value = gain;
   src.connect(f).connect(g).connect(ac.destination);
@@ -49,8 +64,15 @@ export const sfx = {
       if (!ac) return;
       const t = ac.currentTime + 0.01;
       switch (kind) {
-        case 'move': knock(ac, t, 1600, 1.4); break;
-        case 'capture': knock(ac, t, 900, 2.2); knock(ac, t + 0.03, 1400, 1); break;
+        case 'move':
+          wood(ac, t, { from: 520, to: 190, dur: 0.07, gain: 0.32 });
+          tick(ac, t, 0.12);
+          break;
+        case 'capture':
+          wood(ac, t, { from: 420, to: 140, dur: 0.1, gain: 0.42 });
+          wood(ac, t + 0.035, { from: 600, to: 230, dur: 0.06, gain: 0.22 });
+          tick(ac, t, 0.18);
+          break;
         case 'good': tone(ac, t, 660, 0.18); tone(ac, t + 0.1, 990, 0.3); break;
         case 'bad': tone(ac, t, 220, 0.25, 'triangle', 0.2); tone(ac, t + 0.12, 165, 0.3, 'triangle', 0.2); break;
         case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(ac, t + i * 0.08, f, 0.35, 'sine', 0.12)); break;
