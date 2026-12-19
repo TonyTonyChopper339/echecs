@@ -60,3 +60,4 @@ Pour déboguer, ajoute `?debug` à l'adresse : l'état de l'appli est alors acce
 - Problèmes : [base de problèmes de Lichess](https://database.lichess.org/#puzzles), domaine public (CC0). Chargés via l'API publique de lichess.org.
 - Règles des échecs : [chess.js](https://github.com/jhlywa/chess.js), licence BSD-2 (voir `js/vendor/chess.js.LICENSE.txt`).
 - Pièces : jeu « cburnett » de Colin M.L. Burnett, licence GPLv2+.
+- Sons des pièces : « SFX Kit » de Wyzowl (https://github.com/wyzowl/sfx-kit), domaine public (CC0), voir `sounds/LICENSE-CC0.txt`.
