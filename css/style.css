@@ -582,3 +582,5 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 
 .trophy-cat { display: flex; justify-content: space-between; margin: 20px 0 10px; }
 .trophy-cat span { color: var(--gold); font-variant-numeric: tabular-nums; }
+
+.lives-row { display: flex; justify-content: center; gap: 10px; font-size: 30px; line-height: 1; }
