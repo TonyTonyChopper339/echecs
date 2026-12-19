@@ -9,5 +9,8 @@
 | papercut | Nikolay Anzarov | CC BY 4.0 |
 | rhosgfx | RhosGFX | CC0 1.0 |
 | kiwen-suwi | neverRare | CC BY 4.0 |
+| staunty, maestro, cardinal, tatiana, gioco, fresca, dubrovny | sadsnake1 | CC BY-NC-SA 4.0 (usage non commercial) |
+| anarcandy | caderek | CC BY-NC-SA 4.0 (usage non commercial) |
+| alpha | Eric Bentzen | gratuit pour un usage personnel non commercial |
 
 Fichiers repris de lila (lichess.org), qui les distribue sous ces mêmes licences.
