@@ -613,12 +613,27 @@ const game = {
 
   // --- Analyse avec Stockfish ---
   openAnalysis() {
-    if (this.state !== 'done') return;
     clearTimeout(this.autoTimer);
-    const h = this.viewIdx !== null ? this.history[this.viewIdx] : { fen: this.chess.fen(), last: this.history.at(-1)?.last };
+    let src;
+    if (this.state === 'done') {
+      src = { history: this.history, idx: this.viewIdx ?? this.history.length - 1, color: this.color };
+      this.analysisOfCurrent = true;
+      this.resumePuzzle = null;
+    } else if (this.lastDone && ['play', 'intro', 'wait'].includes(this.state)) {
+      // Analyse du problème précédent : on met le problème en cours de côté
+      // (il reprendra depuis le début s'il n'a pas encore compté).
+      src = { history: this.lastDone.history, idx: this.lastDone.history.length - 1, color: this.lastDone.color };
+      this.analysisOfCurrent = false;
+      this.resumePuzzle = this.recorded ? null : this.puzzle;
+      this.token++;
+      board.setPremovable(null);
+      board.setHints([]);
+      board.setOrientation(src.color === 'w' ? 'white' : 'black');
+      this.feedback('info', 'Analyse du problème précédent.');
+    } else return;
     this.state = 'analysis';
-    this.aHist = [{ fen: h.fen, last: h.last }];
-    this.aIdx = 0;
+    this.aHist = src.history.map((h) => ({ fen: h.fen, last: h.last }));
+    this.aIdx = src.idx;
     $('#analysis').hidden = false;
     $('#evalbar').hidden = false;
     $('#evalbar').classList.toggle('flip', board.orientation === 'black');
@@ -635,6 +650,17 @@ const game = {
     $('#evalbar').hidden = true;
     board.setAutoShapes([]);
     if (silent) return;
+    if (!this.analysisOfCurrent) {
+      // On revient au problème en cours (repris depuis le début) ou au suivant.
+      const p = this.resumePuzzle;
+      this.resumePuzzle = null;
+      this.state = 'idle';
+      if (p) {
+        this.token++;
+        if (!this.load(p)) this.next();
+      } else this.next();
+      return;
+    }
     this.state = 'done';
     this.viewIdx = null;
     board.setMovable(null);
@@ -852,8 +878,13 @@ const game = {
     }
   },
 
+  rememberDone() {
+    this.lastDone = { history: this.history.map((h) => ({ ...h })), color: this.color };
+  },
+
   solved() {
     this.state = 'done';
+    this.rememberDone();
     board.setMovable(null);
     board.setPremovable(null);
     let res = this.failed ? 'loss' : this.hinted ? 'help' : 'win';
@@ -946,6 +977,7 @@ const game = {
       if (tok !== this.token) return;
       if (this.step >= sol.length) {
         this.state = 'done';
+        this.rememberDone();
         this.feedback('neutral', 'Voilà la solution. Tu peux rejouer ce problème pour t\'entraîner.');
         this.renderStatus();
         this.updateButtons();
@@ -1007,7 +1039,10 @@ const game = {
     $('#btn-hint').disabled = s !== 'play' || this.hintLevel >= 2;
     $('#btn-solution').disabled = s !== 'play';
     $('#btn-retry').hidden = s !== 'done' && s !== 'analysis';
-    $('#btn-analyse').hidden = s !== 'done';
+    const canPrev = !!this.lastDone && ['play', 'intro', 'wait'].includes(s);
+    $('#btn-analyse').disabled = !(s === 'done' || canPrev);
+    $('#btn-analyse-label').textContent = s === 'done' || s === 'analysis' ? 'Analyser avec Stockfish' : 'Analyser le problème précédent';
+    $('#btn-analyse').hidden = s === 'analysis';
     const next = $('#btn-next');
     next.disabled = s === 'loading' || s === 'replay';
     const finished = s === 'done' || s === 'error' || s === 'analysis';
