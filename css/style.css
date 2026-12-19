@@ -579,3 +579,6 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .an-line:first-child .an-pv { font-weight: 600; }
 .an-msg { color: var(--muted); font-size: 14px; padding: 6px 2px; }
 .an-help { margin: 10px 0 0; }
+
+.trophy-cat { display: flex; justify-content: space-between; margin: 20px 0 10px; }
+.trophy-cat span { color: var(--gold); font-variant-numeric: tabular-nums; }
