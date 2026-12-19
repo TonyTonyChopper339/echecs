@@ -4,8 +4,9 @@
 const FILES = 'abcdefgh';
 const PIECE_NAMES = { k: 'K', q: 'Q', r: 'R', b: 'B', n: 'N', p: 'P' };
 
+let pieceSet = 'cburnett';
 function pieceUrl(code) {
-  return `img/pieces/${code}.svg`;
+  return pieceSet === 'cburnett' ? `img/pieces/${code}.svg` : `img/sets/${pieceSet}-${code}.svg`;
 }
 
 // Flèches et cases surlignées au clic droit, façon Chess.com.
@@ -85,6 +86,12 @@ export class Board {
   _translate(sq) {
     const [x, y] = this._xy(sq);
     return `translate(${x * 100}%, ${y * 100}%)`;
+  }
+
+  // Change le jeu de pièces (dossier dans img/pieces).
+  setPieceSet(set) {
+    pieceSet = set || 'cburnett';
+    for (const p of this.pieces.values()) p.el.style.backgroundImage = `url(${pieceUrl(p.code)})`;
   }
 
   // --- Position ---

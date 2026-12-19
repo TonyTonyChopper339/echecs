@@ -78,9 +78,13 @@ export function normalizeProfile(p) {
     seen: Array.isArray(p.seen) ? p.seen : [],
     settings: {
       sound: p.settings?.sound !== false,
-      autoNext: !!p.settings?.autoNext,
+      // Passage automatique au problème suivant : activé par défaut depuis la v2 des réglages.
+      autoNext: p.settings?.v >= 2 ? !!p.settings.autoNext : true,
+      v: 2,
+      soundSet: typeof p.settings?.soundSet === 'string' ? p.settings.soundSet : 'bois',
       boardTheme: p.settings?.boardTheme || 'bois',
-      sprintDuration: [60, 180, 300].includes(p.settings?.sprintDuration) ? p.settings.sprintDuration : 180,
+      pieceSet: typeof p.settings?.pieceSet === 'string' ? p.settings.pieceSet : 'cburnett',
+      sprintDuration: [60, 180, 300, 0].includes(p.settings?.sprintDuration) ? p.settings.sprintDuration : 180,
     },
     trophies: p.trophies && typeof p.trophies === 'object' ? p.trophies : {},
     daily: p.daily && typeof p.daily === 'object' ? p.daily : null,
@@ -95,7 +99,8 @@ function normalizeStats(s = {}) {
     bestUpset: num(s.bestUpset, -9999),
     sprintsPlayed: num(s.sprintsPlayed),
     sprintSolved: num(s.sprintSolved),
-    sprintBest: { 60: num(s.sprintBest?.[60]), 180: num(s.sprintBest?.[180]), 300: num(s.sprintBest?.[300]) },
+    // 0 = sprint illimité (3 erreurs et c'est fini)
+    sprintBest: { 60: num(s.sprintBest?.[60]), 180: num(s.sprintBest?.[180]), 300: num(s.sprintBest?.[300]), 0: num(s.sprintBest?.[0]) },
     bestCombo: num(s.bestCombo),
     dailyDone: num(s.dailyDone),
     perfectDays: num(s.perfectDays),

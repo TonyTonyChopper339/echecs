@@ -3,17 +3,37 @@ import { Board } from './board.js';
 import * as store from './storage.js';
 import * as R from './rating.js';
 import { PuzzleSource, themeNames } from './puzzles.js';
-import { sfx } from './sound.js';
+import { sfx, SOUND_SETS } from './sound.js';
 import { TROPHIES, checkTrophies, trophyCount } from './trophies.js';
 import { ensureDaily, applyChallenges, today } from './challenges.js';
 
 const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦉', '🐯', '🐨', '🐧', '🦄', '🐲', '🐻', '🐰', '🚀', '⭐', '👑'];
 const BOARD_THEMES = [
   { key: 'bois', label: 'Bois', light: '#f0d9b5', dark: '#b58863' },
+  { key: 'vert', label: 'Tournoi', light: '#ebecd0', dark: '#739552' },
   { key: 'bleu', label: 'Bleu', light: '#dee3e6', dark: '#8ca2ad' },
-  { key: 'vert', label: 'Vert', light: '#ebecd0', dark: '#739552' },
+  { key: 'ocean', label: 'Océan', light: '#d6e8f0', dark: '#4f87a8' },
+  { key: 'gris', label: 'Gris', light: '#e0e0e0', dark: '#9a9a9a' },
+  { key: 'nuit', label: 'Nuit', light: '#a9b3c1', dark: '#56627a' },
+  { key: 'noyer', label: 'Noyer', light: '#e3c8a0', dark: '#8a5a3c' },
+  { key: 'sable', label: 'Sable', light: '#f4e7c5', dark: '#c9a66b' },
+  { key: 'cerise', label: 'Cerise', light: '#f5dede', dark: '#c26d6d' },
   { key: 'violet', label: 'Violet', light: '#e8e1f2', dark: '#9a84b8' },
+  { key: 'menthe', label: 'Menthe', light: '#e4f3e8', dark: '#6fae8c' },
+  { key: 'corail', label: 'Corail', light: '#fbe3d3', dark: '#e0876a' },
 ];
+const PIECE_SETS = [
+  { key: 'cburnett', label: 'Classique' },
+  { key: 'merida', label: 'Merida' },
+  { key: 'chessnut', label: 'Chessnut' },
+  { key: 'celtic', label: 'Celtique' },
+  { key: 'fantasy', label: 'Fantasy' },
+  { key: 'spatial', label: 'Spatial' },
+  { key: 'papercut', label: 'Papier' },
+  { key: 'rhosgfx', label: 'Rétro' },
+  { key: 'kiwen-suwi', label: 'Minimal' },
+];
+const pieceSrc = (set, code) => (set === 'cburnett' ? `img/pieces/${code}.svg` : `img/sets/${set}-${code}.svg`);
 
 const ICON = {
   download: '<svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg>',
@@ -268,7 +288,6 @@ function openProfile(id) {
   renderHeader();
   renderRecent();
   renderDaily();
-  renderTrophyCount();
   setMode('train', true);
   // Trophées déjà mérités (par exemple après une mise à jour de l'appli).
   const fresh = checkTrophies(me);
@@ -277,6 +296,7 @@ function openProfile(id) {
     for (const t of fresh) pending.push({ kind: 'trophy', t });
     flushNotes();
   }
+  renderTrophyCount();
 }
 
 function goProfiles() {
@@ -297,6 +317,8 @@ function applySettings() {
   const t = BOARD_THEMES.find((x) => x.key === me.settings.boardTheme) || BOARD_THEMES[0];
   document.documentElement.style.setProperty('--sq-light', t.light);
   document.documentElement.style.setProperty('--sq-dark', t.dark);
+  sfx.setSet(me.settings.soundSet);
+  board.setPieceSet(PIECE_SETS.some((x) => x.key === me.settings.pieceSet) ? me.settings.pieceSet : 'cburnett');
 }
 
 let deltaTimer = 0;
@@ -400,14 +422,26 @@ function openSettings() {
     <label class="toggle"><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}><span>Sons</span></label>
     <label class="toggle"><input type="checkbox" id="set-auto" ${s.autoNext ? 'checked' : ''}><span>Passer au problème suivant automatiquement après une réussite</span></label>
     <div class="field">
-      <span>Couleurs de l'échiquier</span>
+      <span>Son des pièces <small class="muted">(clique pour écouter)</small></span>
+      <div class="sound-grid">${SOUND_SETS.map((x) => `<button type="button" class="sound-pick ${x.key === s.soundSet ? 'on' : ''}" data-snd="${x.key}">
+          <svg viewBox="0 0 24 24" class="ico small"><path d="M11 5 6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>${x.label}</button>`).join('')}</div>
+    </div>
+    <div class="field">
+      <span>Échiquier</span>
       <div class="theme-grid">${BOARD_THEMES.map((t) => `<button type="button" class="theme-pick ${t.key === s.boardTheme ? 'on' : ''}" data-k="${t.key}"><span class="sw" style="--l:${t.light};--d:${t.dark}"></span>${t.label}</button>`).join('')}</div>
+    </div>
+    <div class="field">
+      <span>Pièces</span>
+      <div class="pieces-grid">${PIECE_SETS.map((ps) => `<button type="button" class="piece-pick ${ps.key === (s.pieceSet || 'cburnett') ? 'on' : ''}" data-set="${ps.key}">
+          <span class="pp-preview" style="--l:var(--sq-light);--d:var(--sq-dark)">
+            <img src="${pieceSrc(ps.key, 'wN')}" alt=""><img src="${pieceSrc(ps.key, 'bQ')}" alt=""><img src="${pieceSrc(ps.key, 'wK')}" alt="">
+          </span>${ps.label}</button>`).join('')}</div>
     </div>
     <div class="settings-actions">
       <button class="btn" id="set-export">${ICON.download} Exporter mon profil</button>
       <button class="btn" id="set-switch">Changer de joueur</button>
     </div>
-  `);
+  `, { wide: true });
   const el = m.el;
   $('#set-sound', el).addEventListener('change', (e) => { s.sound = e.target.checked; save(); applySettings(); });
   $('#set-auto', el).addEventListener('change', (e) => { s.autoNext = e.target.checked; save(); });
@@ -416,6 +450,23 @@ function openSettings() {
     if (!b) return;
     s.boardTheme = b.dataset.k;
     el.querySelectorAll('.theme-pick').forEach((x) => x.classList.toggle('on', x === b));
+    save();
+    applySettings();
+  });
+  $('.sound-grid', el).addEventListener('click', (e) => {
+    const b = e.target.closest('.sound-pick');
+    if (!b) return;
+    s.soundSet = b.dataset.snd;
+    el.querySelectorAll('.sound-pick').forEach((x) => x.classList.toggle('on', x === b));
+    save();
+    applySettings();
+    sfx.preview(s.soundSet);
+  });
+  $('.pieces-grid', el).addEventListener('click', (e) => {
+    const b = e.target.closest('.piece-pick');
+    if (!b) return;
+    s.pieceSet = b.dataset.set;
+    el.querySelectorAll('.piece-pick').forEach((x) => x.classList.toggle('on', x === b));
     save();
     applySettings();
   });
@@ -523,6 +574,8 @@ const game = {
     board.setLastMove(null);
     board.clearShapes();
     board.setPremovable(this.color); // on peut déjà préparer son coup
+    this.history = [{ fen: chess.fen(), last: null }];
+    this.viewIdx = null;
     this.state = 'intro';
     this.renderStatus();
     this.feedback('', '');
@@ -530,13 +583,14 @@ const game = {
     setTimeout(() => {
       if (tok !== this.token) return;
       const mv = this.chess.move(last);
+      this.snap(mv);
       board.setPosition(this.chess);
       board.setLastMove(mv.from, mv.to);
       sfx.play(mv.captured ? 'capture' : 'move');
       this.state = 'play';
       this.enable();
       this.updateButtons();
-    }, 450);
+    }, 250);
     source.prefetch(me);
     return true;
   },
@@ -549,6 +603,49 @@ const game = {
     }
     board.setMovable(this.color, dests);
     board.playPremove(); // joue aussitôt le coup préparé, s'il est légal
+  },
+
+  // --- Revoir les coups (flèches ◀ ▶) ---
+  snap(mv) {
+    this.history.push({ fen: this.chess.fen(), last: mv ? [mv.from, mv.to] : null });
+    this.viewIdx = null; // un nouveau coup ramène à la position actuelle
+    this.updateNav();
+  },
+
+  nav(where) {
+    const n = this.history?.length || 0;
+    if (!n || this.state === 'loading' || this.state === 'error') return;
+    const cur = this.viewIdx ?? n - 1;
+    let i = where === 'first' ? 0 : where === 'last' ? n - 1 : cur + (where === 'prev' ? -1 : 1);
+    i = Math.max(0, Math.min(n - 1, i));
+    if (i === cur) return;
+    clearTimeout(this.autoTimer); // on regarde les coups : pas de passage automatique
+    board.clearShapes();
+    if (i === n - 1) {
+      this.viewIdx = null;
+      board.setPosition(this.chess);
+      this.restoreLastMove();
+      if (this.state === 'play') this.enable();
+      else if (this.state === 'wait' || this.state === 'intro') board.setPremovable(this.color);
+    } else {
+      this.viewIdx = i;
+      const h = this.history[i];
+      board.setMovable(null);
+      board.setPremovable(null);
+      board.setPosition(new Chess(h.fen));
+      board.setLastMove(h.last?.[0], h.last?.[1]);
+    }
+    sfx.play('move');
+    this.updateNav();
+  },
+
+  updateNav() {
+    const n = this.history?.length || 0;
+    const cur = this.viewIdx ?? n - 1;
+    const off = !n || this.state === 'loading';
+    $('#nav-first').disabled = $('#nav-prev').disabled = off || cur <= 0;
+    $('#nav-next').disabled = $('#nav-last').disabled = off || cur >= n - 1;
+    $('#nav-moves').classList.toggle('viewing', this.viewIdx !== null);
   },
 
   restoreLastMove() {
@@ -577,7 +674,7 @@ const game = {
     board.setMovable(null);
 
     if (right) {
-      this.chess.move({ from, to, ...(promotion ? { promotion } : {}) });
+      this.snap(this.chess.move({ from, to, ...(promotion ? { promotion } : {}) }));
       this.step++;
       this.hintLevel = 0;
       board.setHints([]);
@@ -596,6 +693,7 @@ const game = {
       setTimeout(() => {
         if (tok !== this.token) return;
         const reply = this.chess.move(uciMove(sol[this.step]));
+        this.snap(reply);
         this.step++;
         board.setPosition(this.chess);
         board.setLastMove(reply.from, reply.to);
@@ -649,7 +747,8 @@ const game = {
     this.updateButtons();
     if (me.settings.autoNext && res === 'win' && !this.practice) {
       const tok = this.token;
-      setTimeout(() => tok === this.token && this.next(), 1400);
+      clearTimeout(this.autoTimer);
+      this.autoTimer = setTimeout(() => tok === this.token && this.next(), 700);
     }
   },
 
@@ -725,6 +824,7 @@ const game = {
         return;
       }
       const mv = this.chess.move(uciMove(sol[this.step]));
+      this.snap(mv);
       this.step++;
       board.setPosition(this.chess);
       board.setLastMove(mv.from, mv.to);
@@ -774,6 +874,7 @@ const game = {
 
   updateButtons() {
     const s = this.state;
+    this.updateNav();
     $('#btn-hint').disabled = s !== 'play' || this.hintLevel >= 2;
     $('#btn-solution').disabled = s !== 'play';
     $('#btn-retry').hidden = s !== 'done';
@@ -964,7 +1065,9 @@ const fmtTime = (ms) => {
   const s = Math.ceil(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
-const DURATIONS = [60, 180, 300];
+const DURATIONS = [60, 180, 300, 0]; // 0 = illimité : pas de chrono, 3 erreurs et c'est fini
+const LIVES = 3;
+const durLabel = (d) => (d ? `${d / 60} min` : 'Illimité');
 const PENALTY = 10000;
 const BONUS = 3000;
 
@@ -1040,9 +1143,9 @@ const sprint = {
     }
     game.overlay(null);
     this.state = 'run';
-    this.endAt = performance.now() + this.duration * 1000;
+    this.endAt = this.duration ? performance.now() + this.duration * 1000 : Infinity;
     this.render();
-    this.timer = setInterval(() => this.tick(), 100);
+    if (this.duration) this.timer = setInterval(() => this.tick(), 100);
     this.load();
   },
 
@@ -1153,15 +1256,21 @@ const sprint = {
       sfx.play('bad');
       this.errors++;
       this.combo = 0;
-      this.endAt -= PENALTY;
-      this.bump('−10 s', 'down');
       this.results.push({ id: p.id, r: p.rating, ok: false });
+      if (this.duration) {
+        this.endAt -= PENALTY;
+        this.bump('−10 s', 'down');
+      } else {
+        this.bump('−1 vie', 'down');
+      }
       this.renderHud();
+      const over = !this.duration && this.errors >= LIVES;
       setTimeout(() => {
         if (tok !== this.token) return;
+        if (over) return this.finish();
         this.idx++;
         this.load();
-      }, 450);
+      }, over ? 700 : 450);
     }
   },
 
@@ -1174,7 +1283,7 @@ const sprint = {
     this.score++;
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    if (this.combo % 5 === 0) {
+    if (this.duration && this.combo % 5 === 0) {
       this.endAt += BONUS;
       this.bump('+3 s', 'up');
     }
@@ -1185,7 +1294,7 @@ const sprint = {
       if (tok !== this.token) return;
       this.idx++;
       this.load();
-    }, 200);
+    }, 120);
   },
 
   finish() {
@@ -1223,6 +1332,11 @@ const sprint = {
     t.lastElementChild.textContent = `Tu joues les ${this.color === 'w' ? 'Blancs' : 'Noirs'}`;
   },
 
+  hearts() {
+    const left = Math.max(0, LIVES - this.errors);
+    return Array.from({ length: LIVES }, (_, i) => `<span class="heart ${i < left ? '' : 'lost'}">♥</span>`).join('');
+  },
+
   chips() {
     return this.results
       .map((x) => `<a class="chip ${x.ok ? 'win' : 'loss'}" href="https://lichess.org/training/${esc(x.id)}" target="_blank" rel="noopener" title="Problème classé ${x.r}">${x.ok ? ICON.check : ICON.cross}</a>`)
@@ -1233,8 +1347,12 @@ const sprint = {
     if (this.state !== 'run') return;
     $('#sp-score').textContent = this.score;
     $('#sp-combo').textContent = this.combo;
-    $('#sp-meter').style.width = ((this.combo % 5) / 5) * 100 + '%';
-    $('#sp-next-bonus').textContent = `Encore ${5 - (this.combo % 5)} pour +3 s`;
+    if (this.duration) {
+      $('#sp-meter').style.width = ((this.combo % 5) / 5) * 100 + '%';
+      $('#sp-next-bonus').textContent = `Encore ${5 - (this.combo % 5)} pour +3 s`;
+    } else {
+      $('#sp-timer').innerHTML = this.hearts();
+    }
     $('#sp-results').innerHTML = this.chips();
   },
 
@@ -1249,14 +1367,19 @@ const sprint = {
             <span class="bolt"><svg viewBox="0 0 24 24" class="ico"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
             <h2>Sprint</h2>
           </div>
-          <p class="muted">Résous un maximum de problèmes avant la fin du chrono. Ils commencent faciles et deviennent de plus en plus durs.</p>
+          ${dur ? `<p class="muted">Résous un maximum de problèmes avant la fin du chrono. Ils commencent faciles et deviennent de plus en plus durs.</p>
           <ul class="rules">
             <li><span class="rule-ico bad">${ICON.cross}</span>Une erreur : <b>−10 secondes</b>, et on passe au suivant</li>
             <li><span class="rule-ico good">🔥</span>5 réussites d’affilée : <b>+3 secondes</b></li>
             <li><span class="rule-ico">±</span>Le sprint ne change pas tes points</li>
-          </ul>
-          <div class="seg" id="sp-durations">${DURATIONS.map((d) => `<button data-d="${d}" class="${d === dur ? 'on' : ''}">${d / 60} min</button>`).join('')}</div>
-          <div class="record-line">Ton record en ${dur / 60} min : <b>${best}</b></div>
+          </ul>` : `<p class="muted">Pas de chrono : enchaîne les problèmes, de plus en plus durs, aussi loin que possible.</p>
+          <ul class="rules">
+            <li><span class="rule-ico heart-ico">♥</span>Tu as <b>3 vies</b> : chaque erreur en coûte une</li>
+            <li><span class="rule-ico bad">${ICON.cross}</span><b>3 erreurs</b> et le sprint est terminé</li>
+            <li><span class="rule-ico">±</span>Le sprint ne change pas tes points</li>
+          </ul>`}
+          <div class="seg four" id="sp-durations">${DURATIONS.map((d) => `<button data-d="${d}" class="${d === dur ? 'on' : ''}">${durLabel(d)}</button>`).join('')}</div>
+          <div class="record-line">Ton record ${dur ? `en ${dur / 60} min` : 'en illimité'} : <b>${best}</b></div>
           <button class="btn primary big" id="sp-start" ${this.state === 'loading' ? 'disabled' : ''}>
             ${this.state === 'loading' ? 'Préparation…' : 'C’est parti !'}
           </button>
@@ -1265,7 +1388,7 @@ const sprint = {
       el.innerHTML = `
         <div class="card hud">
           <div class="hud-top">
-            <div id="sp-timer" class="timer">${fmtTime(this.duration * 1000)}</div>
+            <div id="sp-timer" class="timer ${this.duration ? '' : 'lives'}">${this.duration ? fmtTime(this.duration * 1000) : this.hearts()}</div>
             <span id="sp-bump" class="bump"></span>
           </div>
           <div class="hud-stats">
@@ -1273,8 +1396,8 @@ const sprint = {
             <div><b id="sp-combo">${this.combo}</b><small>combo</small></div>
             <div><b>${best}</b><small>record</small></div>
           </div>
-          <div class="combo-meter"><div id="sp-meter"></div></div>
-          <div class="muted small center" id="sp-next-bonus">Encore 5 pour +3 s</div>
+          ${this.duration ? `<div class="combo-meter"><div id="sp-meter"></div></div>
+          <div class="muted small center" id="sp-next-bonus">Encore 5 pour +3 s</div>` : ''}
           <div class="turn" id="sp-turn"><span class="turn-dot"></span><span></span></div>
           <div class="recent" id="sp-results">${this.chips()}</div>
           <button class="btn ghost small" id="sp-stop">Arrêter le sprint</button>
@@ -1284,7 +1407,7 @@ const sprint = {
       const hardest = Math.max(0, ...this.results.filter((x) => x.ok).map((x) => x.r));
       el.innerHTML = `
         <div class="card sprint-end">
-          <p class="muted">Sprint de ${this.duration / 60} min terminé</p>
+          <p class="muted">${this.duration ? `Sprint de ${this.duration / 60} min terminé` : this.errors >= LIVES ? 'Plus de vies : sprint illimité terminé' : 'Sprint illimité terminé'}</p>
           <div class="big-score">${this.score}</div>
           <div class="big-label">problème${this.score > 1 ? 's' : ''} résolu${this.score > 1 ? 's' : ''}</div>
           ${this.newRecord ? '<div class="record-badge">🏆 Nouveau record !</div>' : `<div class="muted center">Ton record : ${me.stats.sprintBest[this.duration]}</div>`}
@@ -1320,12 +1443,20 @@ $('#btn-hint').addEventListener('click', () => game.hint());
 $('#btn-solution').addEventListener('click', () => game.showSolution());
 $('#btn-next').addEventListener('click', () => game.skipOrNext());
 $('#btn-retry').addEventListener('click', () => game.retry());
+$('#nav-moves').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-nav]');
+  if (b) game.nav(b.dataset.nav);
+});
 
 document.addEventListener('keydown', (e) => {
   if (!me || mode !== 'train' || $('#modal-root').children.length || e.target.matches('input, textarea')) return;
   if (e.key === 'Enter' || e.key === 'n') {
     if (game.state === 'done' || game.state === 'error') { e.preventDefault(); game.next(); }
   } else if (e.key === 'h' || e.key === 'i') game.hint();
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); game.nav('prev'); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); game.nav('next'); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); game.nav('first'); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); game.nav('last'); }
 });
 
 // ---------------------------------------------------------------------------

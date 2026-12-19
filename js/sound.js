@@ -13,15 +13,30 @@ function audio() {
   return ctx;
 }
 
-const SAMPLES = { move: 'sounds/move.mp3', capture: 'sounds/capture.mp3' };
-const raw = {}; // fichiers téléchargés, pas encore décodés
-const buffers = {}; // sons prêts à jouer
+// Jeux de sons pour les pièces (enregistrements CC0, voir sounds/LICENSE-CC0.txt).
+export const SOUND_SETS = [
+  { key: 'bois', label: 'Bois' },
+  { key: 'toc', label: 'Toc' },
+  { key: 'feutre', label: 'Feutre' },
+  { key: 'pierre', label: 'Pierre' },
+  { key: 'clic', label: 'Clic' },
+  { key: 'clavier', label: 'Clavier' },
+  { key: 'pop', label: 'Pop' },
+];
+const urlFor = (set, kind) => (set === 'bois' ? `sounds/${kind}.mp3` : `sounds/${set}-${kind}.mp3`);
+let currentSet = 'bois';
+const raw = {}; // url -> fichier téléchargé, pas encore décodé
+const buffers = {}; // url -> son prêt à jouer (ou promesse)
 
-// Téléchargement dès le chargement de la page, décodage au premier son
+// Téléchargement à l'avance, décodage au premier son
 // (les navigateurs n'autorisent l'audio qu'après une action de l'utilisateur).
-for (const [k, url] of Object.entries(SAMPLES)) {
-  raw[k] = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+function preload(set) {
+  for (const kind of ['move', 'capture']) {
+    const url = urlFor(set, kind);
+    if (!raw[url]) raw[url] = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  }
 }
+preload(currentSet);
 
 async function decode(k) {
   const ac = audio();
@@ -47,6 +62,7 @@ function sample(k, gain = 1) {
     src.connect(g).connect(ac.destination);
     src.start();
   };
+  if (!raw[k]) raw[k] = fetch(k).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
   if (buffers[k] instanceof AudioBuffer) return play(buffers[k]);
   if (!buffers[k]) buffers[k] = decode(k).then((b) => (buffers[k] = b));
   buffers[k].then?.(play);
@@ -67,11 +83,22 @@ function tone(ac, t, freq, dur, type = 'sine', gain = 0.15) {
 
 export const sfx = {
   enabled: true,
+  setSet(set) {
+    currentSet = SOUND_SETS.some((s) => s.key === set) ? set : 'bois';
+    preload(currentSet);
+  },
+  // Fait écouter un jeu de sons : un déplacement puis une prise.
+  preview(set) {
+    try {
+      sample(urlFor(set, 'move'), 0.9);
+      setTimeout(() => sample(urlFor(set, 'capture'), 1), 380);
+    } catch { /* rien */ }
+  },
   play(kind) {
     if (!this.enabled) return;
     try {
-      if (kind === 'move') return sample('move', 0.9);
-      if (kind === 'capture') return sample('capture', 1);
+      if (kind === 'move') return sample(urlFor(currentSet, 'move'), 0.9);
+      if (kind === 'capture') return sample(urlFor(currentSet, 'capture'), 1);
       const ac = audio();
       if (!ac) return;
       const t = ac.currentTime + 0.01;
