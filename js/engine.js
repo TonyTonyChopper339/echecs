@@ -157,3 +157,25 @@ export function pvToSan(fen, pv, max = 10) {
   }
   return out.join(' ');
 }
+
+// Même chose que pvToSan, mais coup par coup (pour l'affichage façon Chess.com).
+export function pvTokens(fen, pv, max = 12) {
+  const c = new Chess(fen);
+  const out = [];
+  let moveNo = +fen.split(' ')[5] || 1;
+  let white = fen.split(' ')[1] === 'w';
+  for (let i = 0; i < Math.min(pv.length, max); i++) {
+    const u = pv[i];
+    let mv;
+    try {
+      mv = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), ...(u[4] ? { promotion: u[4] } : {}) });
+    } catch {
+      break;
+    }
+    const san = mv.san.replace(/[NBRQK]/g, (p) => FR[p]);
+    out.push({ i, san, no: white ? `${moveNo}.` : i === 0 ? `${moveNo}…` : '' });
+    if (!white) moveNo++;
+    white = !white;
+  }
+  return out;
+}

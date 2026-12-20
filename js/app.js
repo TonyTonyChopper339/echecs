@@ -6,7 +6,7 @@ import { PuzzleSource, themeNames } from './puzzles.js';
 import { sfx, SOUND_SETS } from './sound.js';
 import { TROPHIES, CATEGORIES, checkTrophies, trophyCount } from './trophies.js';
 import { ensureDaily, applyChallenges, today } from './challenges.js';
-import { Engine, formatEval, whiteShare, pvToSan } from './engine.js';
+import { Engine, formatEval, whiteShare, pvTokens } from './engine.js';
 import * as LB from './leaderboard.js';
 
 const engine = new Engine();
@@ -683,7 +683,7 @@ const game = {
     this.updateButtons();
   },
 
-  analysisMove(from, to, promotion) {
+  analysisMove(from, to, promotion, quiet = false) {
     const c = new Chess(this.aHist[this.aIdx].fen);
     let mv;
     try {
@@ -694,6 +694,7 @@ const game = {
     this.aHist = this.aHist.slice(0, this.aIdx + 1);
     this.aHist.push({ fen: c.fen(), last: [from, to] });
     this.aIdx++;
+    if (quiet) return mv;
     sfx.play(mv.captured ? 'capture' : 'move');
     this.showAnalysisPos();
   },
@@ -741,7 +742,10 @@ const game = {
     $('#an-lines').innerHTML = lines
       .map((l, i) => {
         const neg = l.mate !== null ? l.mate < 0 : l.cp < 0;
-        return `<button class="an-line" data-i="${i}"><span class="an-eval ${neg ? 'neg' : ''}">${formatEval(l)}</span><span class="an-pv">${esc(pvToSan(fen, l.pv))}</span></button>`;
+        const moves = pvTokens(fen, l.pv)
+          .map((t) => `${t.no ? `<span class="an-no">${t.no}</span>` : ''}<span class="an-mv" data-k="${t.i}">${esc(t.san)}</span>`)
+          .join(' ');
+        return `<div class="an-line" data-i="${i}" title="Clique sur un coup pour jouer la suite jusqu'à lui"><span class="an-eval ${neg ? 'neg' : ''}">${formatEval(l)}</span><span class="an-pv">${moves}</span></div>`;
       })
       .join('');
     this.setEvalBar(lines[0]);
@@ -764,10 +768,15 @@ const game = {
     bar.classList.toggle('black-better', share < 50);
   },
 
-  playLine(i) {
+  playLine(i, upto = 0) {
     const l = this.anLines?.[+i];
-    const u = l?.pv[0];
-    if (u) this.analysisMove(u.slice(0, 2), u.slice(2, 4), u[4]);
+    if (!l) return;
+    // Joue la suite jusqu'au coup cliqué (le 1er coup si on clique ailleurs sur la ligne).
+    let last = null;
+    for (const u of l.pv.slice(0, +upto + 1)) last = this.analysisMove(u.slice(0, 2), u.slice(2, 4), u[4], true) || last;
+    if (!last) return;
+    sfx.play(last.captured ? 'capture' : 'move');
+    this.showAnalysisPos();
   },
 
   // --- Revoir les coups (flèches ◀ ▶) ---
@@ -1720,7 +1729,8 @@ $('#btn-analyse').addEventListener('click', () => game.openAnalysis());
 $('#an-close').addEventListener('click', () => game.closeAnalysis());
 $('#an-lines').addEventListener('click', (e) => {
   const b = e.target.closest('.an-line');
-  if (b) game.playLine(b.dataset.i);
+  const mv = e.target.closest('.an-mv');
+  if (b) game.playLine(b.dataset.i, mv ? mv.dataset.k : 0);
 });
 $('#nav-moves').addEventListener('click', (e) => {
   const b = e.target.closest('[data-nav]');
