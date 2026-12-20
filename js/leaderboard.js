@@ -3,8 +3,8 @@
 // la lecture des scores, et l'écriture passe par la fonction submit_score qui
 // vérifie la clé secrète propre à chaque profil (voir supabase/classement.sql).
 
-const URL = 'https://llsyhtxwoeixzorscoxk.supabase.co';
-const KEY = 'sb_publishable_KKg5oVZeg8F_yaEzX1HrxA_5_wP1PxA';
+export const URL = 'https://llsyhtxwoeixzorscoxk.supabase.co';
+export const KEY = 'sb_publishable_KKg5oVZeg8F_yaEzX1HrxA_5_wP1PxA';
 const HEADERS = { apikey: KEY, 'Content-Type': 'application/json' };
 const COLS = 'id,name,avatar,rating,peak,solved,best_streak,rush_180,rush_300,rush_survival,trophies,updated_at';
 

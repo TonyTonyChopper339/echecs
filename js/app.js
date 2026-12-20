@@ -8,6 +8,7 @@ import { TROPHIES, CATEGORIES, checkTrophies, trophyCount } from './trophies.js'
 import { ensureDaily, applyChallenges, today } from './challenges.js';
 import { Engine, formatEval, whiteShare, pvTokens } from './engine.js';
 import * as LB from './leaderboard.js';
+import { createOnline } from './online.js';
 
 const engine = new Engine();
 
@@ -288,7 +289,12 @@ function openProfile(id) {
   renderHeader();
   renderRecent();
   renderDaily();
-  setMode('train', true);
+  const code = pendingCode || codeFromHash();
+  pendingCode = null;
+  if (code) {
+    setMode('online', true);
+    online.open(code);
+  } else setMode('train', true);
   // Trophées déjà mérités (par exemple après une mise à jour de l'appli).
   const fresh = checkTrophies(me);
   if (fresh.length) {
@@ -301,6 +307,9 @@ function openProfile(id) {
 }
 
 function goProfiles() {
+  if (mode === 'online') online.hide();
+  online.close();
+  online.view = 'lobby';
   game.stop();
   sprint.stop();
   pending = [];
@@ -624,6 +633,29 @@ const game = {
   },
 
   // --- Analyse avec Stockfish ---
+  // Analyse d'une partie jouée en ligne ; `onClose` ramène à la partie.
+  openExternal(history, color, onClose) {
+    this.stop();
+    this.external = onClose;
+    $('#panel-online').hidden = true;
+    $('#panel-train').hidden = false;
+    $('#panel-train').classList.add('external');
+    board.setPremovable(null);
+    board.setHints([]);
+    board.clearShapes();
+    board.setOrientation(color === 'w' ? 'white' : 'black');
+    this.analysisOfCurrent = false;
+    this.resumePuzzle = null;
+    active = game;
+    this.beginAnalysis({ history, idx: history.length - 1 });
+  },
+
+  leaveExternal() {
+    if (!this.external) return;
+    this.external = null;
+    $('#panel-train').classList.remove('external');
+  },
+
   openAnalysis() {
     clearTimeout(this.autoTimer);
     let src;
@@ -643,6 +675,10 @@ const game = {
       board.setOrientation(src.color === 'w' ? 'white' : 'black');
       this.feedback('info', 'Analyse du problème précédent.');
     } else return;
+    this.beginAnalysis(src);
+  },
+
+  beginAnalysis(src) {
     this.state = 'analysis';
     me.stats.analyses++;
     progress({ type: 'misc' });
@@ -666,6 +702,13 @@ const game = {
     $('#evalbar').hidden = true;
     board.setAutoShapes([]);
     if (silent) return;
+    if (this.external) {
+      const back = this.external;
+      this.leaveExternal();
+      this.state = 'idle';
+      board.setMovable(null);
+      return back();
+    }
     if (!this.analysisOfCurrent) {
       // On revient au problème en cours (repris depuis le début) ou au suivant.
       const p = this.resumePuzzle;
@@ -1393,16 +1436,28 @@ let mode = 'train';
 function setMode(m, force = false) {
   if (m === 'trophies') return openTrophies();
   if (m === 'leaderboard') return openLeaderboard();
-  if (m === mode && !force) return;
+  if (m === mode && !force && !game.external) return;
+  if (mode === 'online' && m !== 'online') online.hide();
   if (sprint.running) {
     sprint.stop();
     flushNotes();
+  }
+  if (game.external) {
+    game.leaveExternal();
+    game.closeAnalysis(true);
+    game.state = 'idle';
   }
   mode = m;
   document.querySelectorAll('.mode-tab').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
   $('#panel-train').hidden = m !== 'train';
   $('#panel-sprint').hidden = m !== 'sprint';
-  if (m === 'sprint') {
+  $('#panel-online').hidden = m !== 'online';
+  if (m === 'online') {
+    game.stop();
+    sprint.stop();
+    game.overlay(null);
+    online.show();
+  } else if (m === 'sprint') {
     game.stop();
     active = sprint;
     sprint.setup();
@@ -1465,6 +1520,7 @@ const sprint = {
 
   setup() {
     this.stop();
+    this.battle = null;
     this.state = 'setup';
     board.setMovable(null);
     board.setHints([]);
@@ -1475,8 +1531,38 @@ const sprint = {
     this.render();
   },
 
+  // Duel en ligne : mêmes problèmes pour les deux joueurs, départ à l'heure du serveur.
+  startBattle(seq, startLocal, duration, hooks) {
+    const tok = ++this.token;
+    clearInterval(this.timer);
+    this.battle = hooks;
+    this.seq = seq;
+    this.duration = duration;
+    Object.assign(this, { idx: 0, score: 0, combo: 0, maxCombo: 0, errors: 0, results: [], newRecord: false });
+    this.running = true;
+    this.state = 'countdown';
+    board.setMovable(null);
+    board.setPremovable(null);
+    board.setHints([]);
+    board.setOrientation('white');
+    board.setPosition(new Chess(), false);
+    board.setLastMove(null);
+    board.clearShapes();
+    this.render();
+    setTimeout(() => {
+      if (tok !== this.token) return;
+      this.state = 'run';
+      this.endAt = startLocal + duration * 1000;
+      this.render();
+      this.timer = setInterval(() => this.tick(), 100);
+      this.tick();
+      this.load();
+    }, Math.max(0, startLocal - performance.now()));
+  },
+
   async start() {
     const tok = ++this.token;
+    this.battle = null;
     clearInterval(this.timer);
     this.duration = me.settings.sprintDuration;
     this.state = 'loading';
@@ -1624,6 +1710,7 @@ const sprint = {
       this.results.push({ id: p.id, r: p.rating, ok: false });
       this.bump('−1 vie', 'down');
       this.renderHud();
+      this.battle?.report();
       const over = this.errors >= LIVES;
       setTimeout(() => {
         if (tok !== this.token) return;
@@ -1646,6 +1733,7 @@ const sprint = {
     this.results.push({ id: p.id, r: p.rating, ok: true });
     progress({ type: 'puzzle', mode: 'sprint', res: 'win', puzzle: p, ratingBefore: me.rating, ms: this.playStart ? performance.now() - this.playStart : 0 });
     this.renderHud();
+    this.battle?.report();
     setTimeout(() => {
       if (tok !== this.token) return;
       this.idx++;
@@ -1660,6 +1748,13 @@ const sprint = {
     this.state = 'end';
     board.setMovable(null);
     board.setPremovable(null);
+    if (this.battle) {
+      this.running = false;
+      sfx.play('win');
+      this.battle.end();
+      flushNotes();
+      return;
+    }
     const prev = me.stats.sprintBest[this.duration] || 0;
     this.newRecord = this.score > prev;
     progress({ type: 'sprint', duration: this.duration, score: this.score, maxCombo: this.maxCombo });
@@ -1701,6 +1796,7 @@ const sprint = {
 
   renderHud() {
     if (this.state !== 'run') return;
+    if (this.battle && !$('#sp-score')) return this.battle.render();
     $('#sp-score').textContent = this.score;
     $('#sp-combo').textContent = this.combo;
     $('#sp-lives').innerHTML = this.hearts();
@@ -1708,6 +1804,7 @@ const sprint = {
   },
 
   render() {
+    if (this.battle) return this.battle.render();
     const el = $('#panel-sprint');
     const best = me.stats.sprintBest[me.settings.sprintDuration] || 0;
     const dur = me.settings.sprintDuration;
@@ -1784,6 +1881,38 @@ $('#panel-sprint').addEventListener('click', (e) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// En ligne : parties contre un ami et duels de problèmes
+// ---------------------------------------------------------------------------
+
+const online = createOnline({
+  $, esc, board, sfx, modal, confirmBox, toast, confetti, avatarHtml, ICON, source, sprint,
+  getMe: () => me,
+  save,
+  overlay: (html) => game.overlay(html),
+  setActive: (c) => { active = c; },
+  analyse: (hist, color) => game.openExternal(hist, color, () => {
+    $('#panel-train').hidden = true;
+    $('#panel-online').hidden = false;
+    online.show();
+  }),
+});
+
+let pendingCode = null;
+const codeFromHash = () => (location.hash.match(/^#p=([A-Za-z0-9]{6})$/) || [])[1] || null;
+function joinFromHash() {
+  const code = codeFromHash();
+  if (!code) return;
+  if (!me) {
+    pendingCode = code;
+    return;
+  }
+  if (code.toUpperCase() === online.id) return;
+  setMode('online');
+  online.open(code);
+}
+window.addEventListener('hashchange', joinFromHash);
+
 $('#btn-hint').addEventListener('click', () => game.hint());
 $('#btn-solution').addEventListener('click', () => game.showSolution());
 $('#btn-next').addEventListener('click', () => game.skipOrNext());
@@ -1816,7 +1945,7 @@ $('#nav-moves').addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (!me || mode !== 'train' || $('#modal-root').children.length || e.target.matches('input, textarea')) return;
+  if (!me || (mode !== 'train' && !game.external) || $('#modal-root').children.length || e.target.matches('input, textarea')) return;
   if (e.key === 'Enter' || e.key === 'n') {
     if (game.state === 'done' || game.state === 'error' || game.state === 'analysis') { e.preventDefault(); game.next(); }
   } else if (e.key === 'h' || e.key === 'i') game.hint();
@@ -1839,6 +1968,7 @@ function start() {
 }
 
 start();
+if (!me) pendingCode = codeFromHash();
 
 // Pour déboguer : ajoute ?debug à l'adresse pour accéder à l'état depuis la console.
-if (new URLSearchParams(location.search).has('debug')) window.__echecs = { game, sprint, board, source, get me() { return me; } };
+if (new URLSearchParams(location.search).has('debug')) window.__echecs = { game, sprint, board, source, online, get me() { return me; } };
