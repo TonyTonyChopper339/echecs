@@ -86,6 +86,7 @@ export function normalizeProfile(p) {
       boardTheme: p.settings?.boardTheme || 'bois',
       pieceSet: typeof p.settings?.pieceSet === 'string' ? p.settings.pieceSet : 'cburnett',
       sprintDuration: [180, 300, 0].includes(p.settings?.sprintDuration) ? p.settings.sprintDuration : 180,
+      anExpand: !!p.settings?.anExpand,
     },
     trophies: p.trophies && typeof p.trophies === 'object' ? p.trophies : {},
     daily: p.daily && typeof p.daily === 'object' ? p.daily : null,

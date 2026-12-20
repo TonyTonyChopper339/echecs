@@ -649,6 +649,7 @@ const game = {
     this.aHist = src.history.map((h) => ({ fen: h.fen, last: h.last }));
     this.aIdx = src.idx;
     $('#analysis').hidden = false;
+    applyAnExpand();
     $('#evalbar').hidden = false;
     $('#evalbar').classList.toggle('flip', board.orientation === 'black');
     $('#an-lines').innerHTML = '<div class="an-msg">Chargement de Stockfish…</div>';
@@ -659,6 +660,7 @@ const game = {
 
   closeAnalysis(silent = false) {
     if (this.state !== 'analysis' && $('#analysis').hidden) return;
+    this.stopAuto();
     engine.stop();
     $('#analysis').hidden = true;
     $('#evalbar').hidden = true;
@@ -684,6 +686,7 @@ const game = {
   },
 
   analysisMove(from, to, promotion, quiet = false) {
+    if (!this.autoMoving) this.stopAuto();
     const c = new Chess(this.aHist[this.aIdx].fen);
     let mv;
     try {
@@ -700,6 +703,7 @@ const game = {
   },
 
   analysisNav(where) {
+    this.stopAuto();
     const n = this.aHist.length;
     let i = where === 'first' ? 0 : where === 'last' ? n - 1 : this.aIdx + (where === 'prev' ? -1 : 1);
     i = Math.max(0, Math.min(n - 1, i));
@@ -722,9 +726,15 @@ const game = {
     board.setMovable(c.turn(), dests); // en analyse, on joue les deux camps
     board.setAutoShapes([]);
     this.updateNav();
-    if (c.isGameOver()) {
+    const rep = this.repetitions() >= 3;
+    if (c.isGameOver() || rep) {
       engine.stop();
-      const msg = c.isCheckmate() ? `Échec et mat : les ${c.turn() === 'w' ? 'Noirs' : 'Blancs'} gagnent.` : 'Partie nulle (pat ou répétition).';
+      this.stopAuto();
+      const msg = c.isCheckmate() ? `Échec et mat : les ${c.turn() === 'w' ? 'Noirs' : 'Blancs'} gagnent.`
+        : rep || c.isThreefoldRepetition() ? 'Nulle par répétition.'
+        : c.isStalemate() ? 'Pat : partie nulle.'
+        : c.isInsufficientMaterial() ? 'Nulle : plus assez de matériel pour mater.'
+        : 'Nulle (règle des 50 coups).';
       $('#an-lines').innerHTML = `<div class="an-msg">${msg}</div>`;
       $('#an-depth').textContent = '';
       this.setEvalBar(c.isCheckmate() ? { mate: c.turn() === 'w' ? -1 : 1, cp: null } : { cp: 0, mate: null });
@@ -739,10 +749,12 @@ const game = {
   renderAnalysis(fen, lines, depth) {
     if (this.state !== 'analysis' || this.aHist[this.aIdx].fen !== fen) return;
     $('#an-depth').textContent = depth ? `profondeur ${depth}` : '';
+    this.anDepth = depth;
+    this.anFen = fen;
     $('#an-lines').innerHTML = lines
       .map((l, i) => {
         const neg = l.mate !== null ? l.mate < 0 : l.cp < 0;
-        const moves = pvTokens(fen, l.pv)
+        const moves = pvTokens(fen, l.pv, me.settings.anExpand ? 40 : 12)
           .map((t) => `${t.no ? `<span class="an-no">${t.no}</span>` : ''}<span class="an-mv" data-k="${t.i}">${esc(t.san)}</span>`)
           .join(' ');
         return `<div class="an-line" data-i="${i}" title="Clique sur un coup pour jouer la suite jusqu'à lui"><span class="an-eval ${neg ? 'neg' : ''}">${formatEval(l)}</span><span class="an-pv">${moves}</span></div>`;
@@ -768,7 +780,58 @@ const game = {
     bar.classList.toggle('black-better', share < 50);
   },
 
+  // Nombre de fois que la position actuelle est déjà apparue dans l'analyse.
+  repetitions() {
+    const key = (f) => f.split(' ').slice(0, 4).join(' ');
+    const cur = key(this.aHist[this.aIdx].fen);
+    return this.aHist.slice(0, this.aIdx + 1).filter((h) => key(h.fen) === cur).length;
+  },
+
+  // --- Déroulé : Stockfish joue les meilleurs coups jusqu'au mat ou à la nulle ---
+  toggleAuto() {
+    if (this.auto) return this.stopAuto();
+    if (this.state !== 'analysis') return;
+    this.auto = { t: 0 };
+    $('#an-auto').classList.add('on');
+    $('#an-auto span').textContent = 'Pause';
+    this.autoTick();
+  },
+
+  stopAuto() {
+    if (!this.auto) return;
+    clearTimeout(this.auto.timer);
+    this.auto = null;
+    $('#an-auto').classList.remove('on');
+    $('#an-auto span').textContent = 'Dérouler';
+  },
+
+  autoTick() {
+    const a = this.auto;
+    if (!a) return;
+    if (this.state !== 'analysis') return this.stopAuto();
+    const h = this.aHist[this.aIdx];
+    const c = new Chess(h.fen);
+    if (c.isGameOver() || this.repetitions() >= 3) return this.stopAuto();
+    const now = Date.now();
+    if (!a.t) a.t = now;
+    const ready = this.anFen === h.fen && this.anLines?.[0]?.pv?.length
+      && now - a.t >= 450 && (this.anDepth >= 12 || now - a.t >= 1500);
+    if (ready) {
+      const u = this.anLines[0].pv[0];
+      this.autoMoving = true;
+      const mv = this.analysisMove(u.slice(0, 2), u.slice(2, 4), u[4], true);
+      this.autoMoving = false;
+      if (!mv) return this.stopAuto();
+      sfx.play(mv.captured ? 'capture' : 'move');
+      this.showAnalysisPos();
+      if (!this.auto) return; // fin de partie détectée
+      a.t = Date.now();
+    }
+    a.timer = setTimeout(() => this.autoTick(), 80);
+  },
+
   playLine(i, upto = 0) {
+    this.stopAuto();
     const l = this.anLines?.[+i];
     if (!l) return;
     // Joue la suite jusqu'au coup cliqué (le 1er coup si on clique ailleurs sur la ligne).
@@ -1727,6 +1790,21 @@ $('#btn-next').addEventListener('click', () => game.skipOrNext());
 $('#btn-retry').addEventListener('click', () => game.retry());
 $('#btn-analyse').addEventListener('click', () => game.openAnalysis());
 $('#an-close').addEventListener('click', () => game.closeAnalysis());
+function applyAnExpand() {
+  const on = !!me?.settings.anExpand;
+  $('#an-lines').classList.toggle('expanded', on);
+  const b = $('#an-expand');
+  b.setAttribute('aria-expanded', on);
+  b.title = on ? 'Afficher une ligne par suite' : 'Afficher les lignes en entier';
+}
+$('#an-auto').addEventListener('click', () => game.toggleAuto());
+$('#an-expand').addEventListener('click', () => {
+  me.settings.anExpand = !me.settings.anExpand;
+  save();
+  applyAnExpand();
+  const h = game.aHist?.[game.aIdx];
+  if (game.state === 'analysis' && h && game.anLines) game.renderAnalysis(h.fen, game.anLines, game.anDepth);
+});
 $('#an-lines').addEventListener('click', (e) => {
   const b = e.target.closest('.an-line');
   const mv = e.target.closest('.an-mv');
