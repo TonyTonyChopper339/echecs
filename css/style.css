@@ -325,7 +325,7 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .form-error { color: var(--bad); font-size: 14px; min-height: 1em; margin: 8px 0 0; }
 .theme-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .theme-pick { padding: 8px 4px; }
-.pieces-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.pieces-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .piece-pick {
   display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px 8px; font-size: 13px;
   border-radius: 10px; border: 1px solid var(--line); background: var(--bg); cursor: pointer;
