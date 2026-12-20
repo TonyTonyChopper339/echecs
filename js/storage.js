@@ -1,3 +1,4 @@
+import { newOnline } from './leaderboard.js';
 // Stockage des profils dans le navigateur (localStorage).
 // Tout l'accès aux données passe par ce fichier : pour passer plus tard à de
 // vrais comptes en ligne (Firebase, Supabase…), il suffira de réécrire ces
@@ -89,7 +90,15 @@ export function normalizeProfile(p) {
     trophies: p.trophies && typeof p.trophies === 'object' ? p.trophies : {},
     daily: p.daily && typeof p.daily === 'object' ? p.daily : null,
     stats: normalizeStats(p.stats),
+    online: normalizeOnline(p.online),
   };
+}
+
+// Identité pour le classement en ligne (id public + clé secrète locale).
+function normalizeOnline(o) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!o || typeof o !== 'object' || !uuid.test(o.id) || typeof o.secret !== 'string' || o.secret.length < 16) return newOnline();
+  return { id: o.id, secret: o.secret, on: o.on !== false, last: typeof o.last === 'string' ? o.last : '' };
 }
 
 function normalizeStats(s = {}) {

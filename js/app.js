@@ -7,6 +7,7 @@ import { sfx, SOUND_SETS } from './sound.js';
 import { TROPHIES, CATEGORIES, checkTrophies, trophyCount } from './trophies.js';
 import { ensureDaily, applyChallenges, today } from './challenges.js';
 import { Engine, formatEval, whiteShare, pvToSan } from './engine.js';
+import * as LB from './leaderboard.js';
 
 const engine = new Engine();
 
@@ -182,6 +183,7 @@ $('#profile-list').addEventListener('click', async (e) => {
     if (!ok) return;
     data.profiles = data.profiles.filter((x) => x.id !== id);
     if (data.currentId === id) data.currentId = null;
+    if (p.online?.last) LB.remove(p).catch(() => {});
     save();
     renderProfiles();
   }
@@ -295,6 +297,7 @@ function openProfile(id) {
     flushNotes();
   }
   renderTrophyCount();
+  LB.submitSoon(me, trophyCount(me), save, 800);
 }
 
 function goProfiles() {
@@ -1150,6 +1153,7 @@ function progress(ev) {
   for (const t of newT) pending.push({ kind: 'trophy', t });
   renderDaily();
   renderTrophyCount();
+  LB.submitSoon(me, trophyCount(me), save);
   if (!sprint.running) flushNotes();
 }
 
@@ -1220,6 +1224,95 @@ function openTrophies() {
 }
 
 // ---------------------------------------------------------------------------
+// Classement en ligne
+// ---------------------------------------------------------------------------
+
+let lbBoard = 'rating';
+
+function lbValue(board, v) {
+  return board === 'rating' ? `${v} <small>pts</small>` : `${v}`;
+}
+
+function lbRow(r, rank, board, mine) {
+  const medal = rank <= 3 ? ['🥇', '🥈', '🥉'][rank - 1] : rank;
+  return `<li class="lb-row ${mine ? 'me' : ''}">
+      <span class="lb-rank">${medal}</span>
+      ${avatarHtml(r.avatar, 'sm')}
+      <span class="lb-name">${esc(r.name)}${mine ? ' <small>(toi)</small>' : ''}</span>
+      <span class="lb-val">${lbValue(board, r[board])}</span>
+    </li>`;
+}
+
+function openLeaderboard() {
+  const m = modal(`
+    <div class="modal-head">
+      <div><h2>Classement</h2><p class="muted" id="lb-sub">Tous les joueurs en ligne</p></div>
+      <button class="icon-btn" data-close aria-label="Fermer">${ICON.cross}</button>
+    </div>
+    <div class="lb-tabs">${LB.BOARDS.map((b) => `<button type="button" data-b="${b.key}" class="${b.key === lbBoard ? 'on' : ''}">${b.icon} ${b.label}</button>`).join('')}</div>
+    <ol class="lb-list" id="lb-list"><li class="lb-empty">Chargement…</li></ol>
+    <div class="lb-me" id="lb-me"></div>
+    <label class="toggle lb-opt"><input type="checkbox" id="lb-on" ${me.online.on ? 'checked' : ''}><span>Apparaître dans le classement <small class="muted">(ton nom et ton avatar sont publics)</small></span></label>
+  `, { wide: true });
+  const el = m.el;
+  let seq = 0;
+
+  async function load() {
+    const my = ++seq;
+    const board = lbBoard;
+    const list = $('#lb-list', el);
+    const meBox = $('#lb-me', el);
+    list.innerHTML = '<li class="lb-empty">Chargement…</li>';
+    meBox.innerHTML = '';
+    try {
+      // On envoie d'abord ses propres scores pour se voir à jour.
+      await LB.submitNow(me, trophyCount(me), save).catch(() => {});
+      const rows = await LB.top(board, 50);
+      if (my !== seq) return;
+      const myId = me.online.on ? me.online.id : null;
+      list.innerHTML = rows.length
+        ? rows.map((r, i) => lbRow(r, i + 1, board, r.id === myId)).join('')
+        : '<li class="lb-empty">Personne pour l\'instant. Sois le premier !</li>';
+      if (!me.online.on) {
+        meBox.innerHTML = '<p class="muted center">Tu es caché du classement.</p>';
+      } else if (!LB.eligible(me)) {
+        meBox.innerHTML = '<p class="muted center">Résous un problème pour entrer dans le classement.</p>';
+      } else if (!rows.some((r) => r.id === myId)) {
+        const mine = { name: me.name, avatar: me.avatar, rating: Math.round(me.rating), solved: me.wins, best_streak: me.bestStreak,
+          rush_180: me.stats.sprintBest[180], rush_300: me.stats.sprintBest[300], rush_survival: me.stats.sprintBest[0], trophies: trophyCount(me) };
+        if (mine[board] > 0) {
+          const { rank, total } = await LB.rankOf(board, mine[board]);
+          if (my !== seq) return;
+          meBox.innerHTML = `<ol class="lb-list">${lbRow(mine, rank, board, true)}</ol><p class="muted center">${total} joueurs classés</p>`;
+        } else {
+          meBox.innerHTML = '<p class="muted center">Pas encore de score ici.</p>';
+        }
+      }
+    } catch {
+      if (my !== seq) return;
+      list.innerHTML = '<li class="lb-empty">Impossible de charger le classement. Vérifie ta connexion.</li>';
+    }
+  }
+
+  $('.lb-tabs', el).addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    lbBoard = b.dataset.b;
+    el.querySelectorAll('.lb-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+    load();
+  });
+  $('#lb-on', el).addEventListener('change', async (e) => {
+    me.online.on = e.target.checked;
+    me.online.last = '';
+    save();
+    if (!me.online.on) await LB.remove(me).catch(() => {});
+    save();
+    load();
+  });
+  load();
+}
+
+// ---------------------------------------------------------------------------
 // Modes : problèmes / sprint
 // ---------------------------------------------------------------------------
 
@@ -1227,6 +1320,7 @@ let mode = 'train';
 
 function setMode(m, force = false) {
   if (m === 'trophies') return openTrophies();
+  if (m === 'leaderboard') return openLeaderboard();
   if (m === mode && !force) return;
   if (sprint.running) {
     sprint.stop();
