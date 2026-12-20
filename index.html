@@ -91,7 +91,15 @@
         <div class="card analysis-card" id="analysis" hidden>
           <div class="card-head">
             <h3>Analyse <span class="an-depth" id="an-depth"></span></h3>
-            <button id="an-close" class="link-btn">Quitter l’analyse</button>
+            <div class="an-tools">
+              <button id="an-auto" class="link-btn an-auto" title="Jouer les meilleurs coups à la suite jusqu’au mat ou à la nulle">
+                <svg viewBox="0 0 24 24" class="ico small an-play"><path d="M7 5v14l11-7z"/></svg><svg viewBox="0 0 24 24" class="ico small an-pause"><path d="M8 5v14M16 5v14"/></svg><span>Dérouler</span>
+              </button>
+              <button id="an-expand" class="icon-btn an-expand" aria-expanded="false" title="Afficher les lignes en entier" aria-label="Lignes complètes">
+                <svg viewBox="0 0 24 24" class="ico small"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <button id="an-close" class="link-btn" title="Quitter l’analyse">Quitter</button>
+            </div>
           </div>
           <div id="an-lines" class="an-lines"></div>
           <p class="muted small an-help">Joue des coups sur l’échiquier pour explorer, ou clique sur un coup d’une ligne pour jouer la suite jusqu’à lui.</p>
