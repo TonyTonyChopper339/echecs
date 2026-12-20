@@ -629,3 +629,24 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
   .mode-tab { padding: 0 6px; font-size: 12.5px; gap: 3px; }
   .lb-row { grid-template-columns: 28px auto 1fr auto; gap: 8px; padding: 6px 8px; }
 }
+
+/* Analyse : bouton Dérouler / Replier */
+.analysis-card .card-head { gap: 8px; }
+.an-tools { display: flex; align-items: center; gap: 4px; }
+.an-expand { color: var(--muted); }
+.an-expand:hover { color: var(--text); }
+.an-expand .ico { transition: transform .2s; }
+.an-expand[aria-expanded="true"] .ico { transform: rotate(180deg); }
+.an-lines.expanded .an-line { align-items: flex-start; }
+.an-lines.expanded .an-pv { white-space: normal; overflow: visible; }
+.an-lines.expanded .an-eval { margin-top: 1px; }
+.an-tools .link-btn, .an-depth { white-space: nowrap; }
+.an-tools { gap: 8px; }
+
+/* Analyse : déroulé automatique */
+.an-auto { color: #8fbcff; font-weight: 700; gap: 4px; }
+.an-auto .an-pause { display: none; }
+.an-auto.on .an-play { display: none; }
+.an-auto.on .an-pause { display: inline; }
+.an-auto.on { color: var(--gold); }
+.an-expand.icon-btn { width: 30px; height: 30px; }
