@@ -26,24 +26,10 @@ const BOARD_THEMES = [
   { key: 'corail', label: 'Corail', light: '#fbe3d3', dark: '#e0876a' },
 ];
 const PIECE_SETS = [
-  { key: 'staunty', label: 'Staunty' },
   { key: 'maestro', label: 'Maestro' },
-  { key: 'cardinal', label: 'Cardinal' },
-  { key: 'tatiana', label: 'Tatiana' },
-  { key: 'gioco', label: 'Gioco' },
-  { key: 'fresca', label: 'Fresca' },
-  { key: 'dubrovny', label: 'Dubrovny' },
-  { key: 'alpha', label: 'Alpha' },
-  { key: 'anarcandy', label: 'Anarcandy' },
   { key: 'cburnett', label: 'Classique' },
+  { key: 'cardinal', label: 'Cardinal' },
   { key: 'merida', label: 'Merida' },
-  { key: 'chessnut', label: 'Chessnut' },
-  { key: 'celtic', label: 'Celtique' },
-  { key: 'fantasy', label: 'Fantasy' },
-  { key: 'spatial', label: 'Spatial' },
-  { key: 'papercut', label: 'Papier' },
-  { key: 'rhosgfx', label: 'Rétro' },
-  { key: 'kiwen-suwi', label: 'Minimal' },
 ];
 const pieceSrc = (set, code) => (set === 'cburnett' ? `img/pieces/${code}.svg` : `img/sets/${set}-${code}.svg`);
 
@@ -330,7 +316,8 @@ function applySettings() {
   document.documentElement.style.setProperty('--sq-light', t.light);
   document.documentElement.style.setProperty('--sq-dark', t.dark);
   sfx.setSet(me.settings.soundSet);
-  board.setPieceSet(PIECE_SETS.some((x) => x.key === me.settings.pieceSet) ? me.settings.pieceSet : 'cburnett');
+  if (!PIECE_SETS.some((x) => x.key === me.settings.pieceSet)) me.settings.pieceSet = 'cburnett';
+  board.setPieceSet(me.settings.pieceSet);
 }
 
 let deltaTimer = 0;
