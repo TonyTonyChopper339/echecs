@@ -88,6 +88,15 @@
       </div>
 
       <aside class="panel" id="panel-train">
+        <div class="card analysis-card" id="analysis" hidden>
+          <div class="card-head">
+            <h3>Analyse <span class="an-depth" id="an-depth"></span></h3>
+            <button id="an-close" class="link-btn">Quitter l’analyse</button>
+          </div>
+          <div id="an-lines" class="an-lines"></div>
+          <p class="muted small an-help">Joue des coups sur l’échiquier pour explorer, ou clique sur un coup d’une ligne pour jouer la suite jusqu’à lui.</p>
+        </div>
+
         <div class="card status-card">
           <div class="turn" id="turn"><span class="turn-dot"></span><span id="turn-text"></span></div>
           <div class="objective" id="objective"></div>
@@ -109,27 +118,18 @@
               <svg viewBox="0 0 24 24" class="ico"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
             </button>
           </div>
-          <div class="nav-moves" id="nav-moves">
-            <button id="nav-first" data-nav="first" title="Début (flèche haut)" aria-label="Début"><svg viewBox="0 0 24 24" class="ico"><path d="M18 6l-6 6 6 6M7 6v12"/></svg></button>
-            <button id="nav-prev" data-nav="prev" title="Coup précédent (flèche gauche)" aria-label="Coup précédent"><svg viewBox="0 0 24 24" class="ico"><path d="M15 6l-6 6 6 6"/></svg></button>
-            <button id="nav-next" data-nav="next" title="Coup suivant (flèche droite)" aria-label="Coup suivant"><svg viewBox="0 0 24 24" class="ico"><path d="M9 6l6 6-6 6"/></svg></button>
-            <button id="nav-last" data-nav="last" title="Position actuelle (flèche bas)" aria-label="Position actuelle"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l6 6-6 6M17 6v12"/></svg></button>
-          </div>
           <button id="btn-analyse" class="btn analyse-btn" disabled>
             <svg viewBox="0 0 24 24" class="ico"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg>
             <span id="btn-analyse-label">Analyser avec Stockfish</span>
           </button>
           <div class="feedback" id="feedback" aria-live="polite"></div>
           <div class="meta" id="puzzle-meta"></div>
-        </div>
-
-        <div class="card analysis-card" id="analysis" hidden>
-          <div class="card-head">
-            <h3>Analyse <span class="an-depth" id="an-depth"></span></h3>
-            <button id="an-close" class="link-btn">Quitter l’analyse</button>
+          <div class="nav-moves" id="nav-moves">
+            <button id="nav-first" data-nav="first" title="Début (flèche haut)" aria-label="Début"><svg viewBox="0 0 24 24" class="ico"><path d="M18 6l-6 6 6 6M7 6v12"/></svg></button>
+            <button id="nav-prev" data-nav="prev" title="Coup précédent (flèche gauche)" aria-label="Coup précédent"><svg viewBox="0 0 24 24" class="ico"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <button id="nav-next" data-nav="next" title="Coup suivant (flèche droite)" aria-label="Coup suivant"><svg viewBox="0 0 24 24" class="ico"><path d="M9 6l6 6-6 6"/></svg></button>
+            <button id="nav-last" data-nav="last" title="Position actuelle (flèche bas)" aria-label="Position actuelle"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l6 6-6 6M17 6v12"/></svg></button>
           </div>
-          <div id="an-lines" class="an-lines"></div>
-          <p class="muted small an-help">Joue des coups sur l’échiquier pour explorer : l’analyse suit la position. Clique sur une ligne pour jouer son premier coup.</p>
         </div>
 
         <div class="card recent-card">
