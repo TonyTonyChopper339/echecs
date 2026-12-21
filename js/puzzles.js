@@ -108,7 +108,9 @@ let hfDownUntil = 0; // en cas de panne, on la laisse de côté quelques minutes
 const HF_TOTALS_KEY = 'echecs.hf.v1';
 let hfTotals = {};
 try { hfTotals = JSON.parse(localStorage.getItem(HF_TOTALS_KEY) || '{}') || {}; } catch { hfTotals = {}; }
-const hfBand = (rating) => Math.round(rating / 50) * 50;
+// Tranches fixes de 100 points (centrées sur les centaines) : peu de requêtes
+// différentes, donc la plupart sont déjà prêtes côté serveur.
+const hfBand = (rating) => Math.round(rating / 100) * 100;
 const hfPlan = (rating) => ({ angle: 'hf', difficulty: String(hfBand(rating)) });
 
 function slimHF(r) {
@@ -128,7 +130,7 @@ function slimHF(r) {
 async function fetchHF(center) {
   // Au-dessus de 2700 il y a peu de problèmes très joués : on assouplit le tri.
   const strict = center < 2700;
-  const where = `"Rating">=${center - 60} AND "Rating"<=${center + 60} AND `
+  const where = `"Rating">=${center - 50} AND "Rating"<=${center + 50} AND `
     + (strict ? '"RatingDeviation"<=90 AND "NbPlays">=300 AND "Popularity">=70'
       : '"RatingDeviation"<=120 AND "NbPlays">=50 AND "Popularity">=50');
   const total = hfTotals[center];
@@ -137,9 +139,11 @@ async function fetchHF(center) {
   if (Date.now() < hfDownUntil) throw new LichessError('Base complète indisponible', 0);
   let data;
   try {
-    data = await getJson(`${HF}?${q}`, 5000);
+    // La toute première demande d'une tranche peut prendre plusieurs secondes
+    // (le serveur la prépare) ; ensuite c'est quasi instantané.
+    data = await getJson(`${HF}?${q}`, 40000);
   } catch (e) {
-    hfDownUntil = Date.now() + 5 * 60 * 1000;
+    if (e.status !== 0 || !String(e.message).includes('injoignable')) hfDownUntil = Date.now() + 2 * 60 * 1000;
     throw e;
   }
   if (typeof data.num_rows_total === 'number') {
@@ -219,12 +223,18 @@ export class PuzzleSource {
     // complète pour ceux qui vont loin.
     const plans = [
       ...DIFFICULTIES.map((d) => ({ angle: 'mix', difficulty: d.key })),
-      ...[2100, 2350, 2600].map((r) => hfPlan(r)),
+      ...[2100, 2300, 2600].map((r) => hfPlan(r)),
     ];
     const seen = new Set(profile.seen);
-    await Promise.allSettled(
-      plans.filter((p) => this._unseen(this._key(p), seen).length < 25).map((p) => this.refill(p))
-    );
+    const need = (p) => this._unseen(this._key(p), seen).length < 25;
+    const apiJobs = plans.filter((p) => p.angle !== 'hf' && need(p)).map((p) => this.refill(p));
+    const hfJobs = plans.filter((p) => p.angle === 'hf' && need(p)).map((p) => this.refill(p));
+    // On attend l'API, et la base complète au plus 2 secondes (sinon elle
+    // servira au prochain sprint).
+    await Promise.allSettled([
+      ...apiJobs,
+      Promise.race([Promise.allSettled(hfJobs), new Promise((r) => setTimeout(r, 2000))]),
+    ]);
     const pool = [];
     const ids = new Set();
     for (const p of plans) {
@@ -291,9 +301,12 @@ export class PuzzleSource {
         const hp = hfPlan(target);
         const hKey = this._key(hp);
         let hList = this._unseen(hKey, seen);
-        // On attend la base complète (rapide) : c'est elle qui colle le mieux au niveau.
+        // On attend un peu la base complète (c'est elle qui colle le mieux au
+        // niveau) ; si elle tarde, on joue tout de suite avec l'API et elle
+        // continue de se charger pour les problèmes suivants.
         if (hList.length === 0 && Date.now() >= hfDownUntil) {
-          try { await this.refill(hp); } catch { /* on se contente de l'API */ }
+          const job = this.refill(hp).catch(() => {});
+          await Promise.race([job, new Promise((r) => setTimeout(r, 1500))]);
           hList = this._unseen(hKey, seen);
         } else if (hList.length < 10) this.refill(hp).catch(() => {});
         for (const p of hList) candidates.push({ p, key: hKey });
