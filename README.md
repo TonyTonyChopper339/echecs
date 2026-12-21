@@ -67,7 +67,7 @@ Pour déboguer, ajoute `?debug` à l'adresse : l'état de l'appli est alors acce
 
 ## Crédits et licences
 
-- Problèmes : [base de problèmes de Lichess](https://database.lichess.org/#puzzles), domaine public (CC0). Chargés via l'API publique de lichess.org.
+- Problèmes : [base de problèmes de Lichess](https://database.lichess.org/#puzzles), domaine public (CC0). Chargés via l'API publique de lichess.org et, au-delà de ~1900 (l'API sans compte s'arrête vers 2000), via la copie officielle de la base sur Hugging Face ([Lichess/chess-puzzles](https://huggingface.co/datasets/Lichess/chess-puzzles)).
 - Moteur d'analyse : [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19 « lite », licence GPLv3 (voir `js/vendor/stockfish/COPYING-GPL3.txt`).
 - Temps réel : [supabase-js](https://github.com/supabase/supabase-js), licence MIT (voir `js/vendor/supabase/LICENSE`).
 - Règles des échecs : [chess.js](https://github.com/jhlywa/chess.js), licence BSD-2 (voir `js/vendor/chess.js.LICENSE.txt`).
