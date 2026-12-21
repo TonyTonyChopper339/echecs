@@ -82,9 +82,9 @@ function slim(item) {
   };
 }
 
-async function getJson(url) {
+async function getJson(url, timeout = 15000) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
     const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal });
     if (!res.ok) throw new LichessError(`Lichess a répondu ${res.status}`, res.status);
@@ -98,11 +98,13 @@ async function getJson(url) {
 }
 
 // --- Base complète de Lichess (copie officielle sur Hugging Face) ---
-// Sans compte, l'API de Lichess ne propose rien au-delà de ~2000. Pour les
-// joueurs plus forts, on va chercher des problèmes par tranche de classement
-// dans la base complète (même contenu, domaine public).
+// Sans compte, l'API de Lichess renvoie les mêmes 50 problèmes pendant une
+// minute et ne propose rien au-delà de ~2000. La base complète (même contenu,
+// domaine public) permet de demander une tranche de classement précise, avec
+// des problèmes neufs à chaque fois : on l'utilise dès 1000 points.
 const HF = 'https://datasets-server.huggingface.co/filter';
-export const HF_FROM = 1850;
+export const HF_FROM = 1000;
+let hfDownUntil = 0; // en cas de panne, on la laisse de côté quelques minutes
 const HF_TOTALS_KEY = 'echecs.hf.v1';
 let hfTotals = {};
 try { hfTotals = JSON.parse(localStorage.getItem(HF_TOTALS_KEY) || '{}') || {}; } catch { hfTotals = {}; }
@@ -132,7 +134,14 @@ async function fetchHF(center) {
   const total = hfTotals[center];
   const offset = total > 50 ? Math.floor(Math.random() * (total - 50)) : 0;
   const q = new URLSearchParams({ dataset: 'Lichess/chess-puzzles', config: 'default', split: 'train', where, offset: String(offset), length: '50' });
-  const data = await getJson(`${HF}?${q}`);
+  if (Date.now() < hfDownUntil) throw new LichessError('Base complète indisponible', 0);
+  let data;
+  try {
+    data = await getJson(`${HF}?${q}`, 5000);
+  } catch (e) {
+    hfDownUntil = Date.now() + 5 * 60 * 1000;
+    throw e;
+  }
   if (typeof data.num_rows_total === 'number') {
     hfTotals[center] = data.num_rows_total;
     try { localStorage.setItem(HF_TOTALS_KEY, JSON.stringify(hfTotals)); } catch { /* stockage plein */ }
@@ -282,8 +291,8 @@ export class PuzzleSource {
         const hp = hfPlan(target);
         const hKey = this._key(hp);
         let hList = this._unseen(hKey, seen);
-        // Au-delà de ~2000, l'API ne suffit plus : on attend la base complète.
-        if (hList.length === 0 && target >= 2000) {
+        // On attend la base complète (rapide) : c'est elle qui colle le mieux au niveau.
+        if (hList.length === 0 && Date.now() >= hfDownUntil) {
           try { await this.refill(hp); } catch { /* on se contente de l'API */ }
           hList = this._unseen(hKey, seen);
         } else if (hList.length < 10) this.refill(hp).catch(() => {});
