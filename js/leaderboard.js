@@ -46,6 +46,10 @@ function payload(p, trophies) {
     p_rush_300: s.sprintBest[300] | 0,
     p_rush_survival: s.sprintBest[0] | 0,
     p_trophies: trophies | 0,
+    // Fiche publique : courbe des points et derniers problèmes.
+    p_games: p.games | 0,
+    p_curve: p.ratingHistory.slice(-300).map((r) => Math.round(r)),
+    p_recent: p.history.slice(0, 40).map((h) => ({ id: h.id, r: h.r, res: h.res, d: h.d, t: h.t, th: (h.th || []).slice(0, 3) })),
   };
 }
 
@@ -79,7 +83,7 @@ export function submitNow(p, trophies, onSaved) {
   if (sig === p.online.last) return Promise.resolve(false);
   inflight = inflight.catch(() => {}).then(async () => {
     if (!eligible(p)) return false;
-    await rpc('submit_score', body);
+    await rpc('submit_score2', body);
     p.online.last = sig;
     onSaved?.();
     return true;
@@ -106,6 +110,12 @@ async function get(path, extra = {}) {
 export async function top(board, limit = 50) {
   const r = await get(`scores?select=${COLS}&${board}=gt.0&order=${board}.desc,updated_at.asc&limit=${limit}`);
   return r.json();
+}
+
+// Fiche complète d'un joueur.
+export async function player(id) {
+  const r = await get(`scores?select=${COLS},games,curve,recent&id=eq.${encodeURIComponent(id)}`);
+  return (await r.json())[0] || null;
 }
 
 // Rang d'une valeur dans un tableau (nombre de joueurs strictement devant + 1)

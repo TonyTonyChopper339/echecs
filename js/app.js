@@ -381,7 +381,7 @@ function renderRecent() {
 }
 
 function ratingChart(points) {
-  const W = 560, H = 170, P = 28;
+  const W = 560, H = 170, P = 38;
   if (points.length < 2) return `<p class="empty">Le graphique apparaîtra après quelques problèmes.</p>`;
   const min = Math.min(...points), max = Math.max(...points);
   const lo = Math.floor((min - 20) / 50) * 50, hi = Math.ceil((max + 20) / 50) * 50;
@@ -400,6 +400,18 @@ function ratingChart(points) {
   </svg>`;
 }
 
+function historyHtml(hist) {
+  if (!hist.length) return '<p class="empty">Aucun problème pour l\'instant.</p>';
+  return `<ul class="history">${hist
+    .map((h) => `<li class="${esc(h.res)}">
+        <span class="hres">${resultIcon(h.res)}</span>
+        <span class="hmain"><b>Problème classé ${Number(h.r) || '?'}</b><small>${esc(themeNames(h.th || []).slice(0, 3).join(' · ') || '—')}</small></span>
+        <span class="hdelta ${h.d > 0 ? 'up' : h.d < 0 ? 'down' : ''}">${h.d > 0 ? '+' : ''}${Number(h.d) || '±0'}</span>
+        <a href="https://lichess.org/training/${esc(h.id)}" target="_blank" rel="noopener" class="icon-btn" title="Revoir sur Lichess">${ICON.ext}</a>
+      </li>`)
+    .join('')}</ul>`;
+}
+
 function openStats() {
   const played = me.games;
   const rate = played ? Math.round((me.wins / played) * 100) : 0;
@@ -413,7 +425,7 @@ function openStats() {
      </div>
      <div class="stats-grid">
        <div><b>${me.rating}</b><small>points</small></div>
-       <div><b>${me.peakRating}</b><small>record</small></div>
+       <div><b>${me.peakRating}</b><small>record (ATH)</small></div>
        <div><b>${played}</b><small>problèmes</small></div>
        <div><b>${rate}%</b><small>réussis du 1er coup</small></div>
        <div><b>${me.streak}</b><small>série actuelle</small></div>
@@ -422,14 +434,7 @@ function openStats() {
      <h3 class="sub-title">Évolution</h3>
      ${ratingChart(me.ratingHistory)}
      <h3 class="sub-title">Historique</h3>
-     ${hist.length ? `<ul class="history">${hist
-       .map((h) => `<li class="${h.res}">
-          <span class="hres">${resultIcon(h.res)}</span>
-          <span class="hmain"><b>Problème classé ${h.r}</b><small>${esc(themeNames(h.th || []).slice(0, 3).join(' · ') || '—')}</small></span>
-          <span class="hdelta ${h.d > 0 ? 'up' : h.d < 0 ? 'down' : ''}">${h.d > 0 ? '+' : ''}${h.d || '±0'}</span>
-          <a href="https://lichess.org/training/${esc(h.id)}" target="_blank" rel="noopener" class="icon-btn" title="Revoir sur Lichess">${ICON.ext}</a>
-        </li>`)
-       .join('')}</ul>` : '<p class="empty">Aucun problème pour l\'instant.</p>'}`,
+     ${historyHtml(hist)}`,
     { wide: true }
   );
 }
@@ -1358,12 +1363,53 @@ function lbValue(board, v) {
 
 function lbRow(r, rank, board, mine) {
   const medal = rank <= 3 ? ['🥇', '🥈', '🥉'][rank - 1] : rank;
-  return `<li class="lb-row ${mine ? 'me' : ''}">
+  return `<li class="lb-row ${mine ? 'me' : ''}" ${r.id ? `data-player="${esc(r.id)}" title="Voir la fiche de ${esc(r.name)}"` : ''}>
       <span class="lb-rank">${medal}</span>
       ${avatarHtml(r.avatar, 'sm')}
       <span class="lb-name">${esc(r.name)}${mine ? ' <small>(toi)</small>' : ''}</span>
-      <span class="lb-val">${lbValue(board, r[board])}</span>
+      <span class="lb-val">${lbValue(board, r[board])}${board === 'rating' && r.peak > r.rating ? `<small class="lb-ath">ATH ${r.peak}</small>` : ''}</span>
     </li>`;
+}
+
+// Fiche d'un joueur du classement : points, record, courbe, derniers problèmes.
+async function lbPlayer(el, id, back) {
+  const box = $('#lb-detail', el);
+  el.classList.add('lb-showing');
+  box.innerHTML = '<p class="lb-empty">Chargement…</p>';
+  let p = null;
+  try { p = await LB.player(id); } catch { /* hors ligne */ }
+  if (!p) {
+    box.innerHTML = '<p class="lb-empty">Fiche introuvable.</p><button class="btn ghost small" data-lb-back>‹ Retour</button>';
+    return;
+  }
+  const t = R.title(p.rating);
+  const curve = Array.isArray(p.curve) ? p.curve.filter((v) => typeof v === 'number') : [];
+  const recent = Array.isArray(p.recent) ? p.recent : [];
+  const rate = recent.length ? Math.round((recent.filter((h) => h.res === 'win').length / recent.length) * 100) : null;
+  box.innerHTML = `
+    <button class="btn ghost small lb-back" data-lb-back>‹ Classement</button>
+    <div class="lb-head">
+      ${avatarHtml(p.avatar, 'big')}
+      <div><h3>${esc(p.name)}${p.id === me.online.id ? ' <small class="muted">(toi)</small>' : ''}</h3><p class="muted">${t.name} · niveau ${R.level(p.rating)}</p></div>
+    </div>
+    <div class="stats-grid">
+      <div><b>${p.rating}</b><small>points</small></div>
+      <div><b>${p.peak}</b><small>record (ATH)</small></div>
+      <div><b>${p.games || p.solved}</b><small>problèmes</small></div>
+      <div><b>${p.best_streak}</b><small>meilleure série</small></div>
+      <div><b>${rate === null ? '—' : rate + '%'}</b><small>réussis (40 derniers)</small></div>
+      <div><b>${p.trophies}</b><small>trophées</small></div>
+    </div>
+    <div class="lb-records">
+      <span>⚡ Sprint 3 min <b>${p.rush_180 || '—'}</b></span>
+      <span>⏱️ 5 min <b>${p.rush_300 || '—'}</b></span>
+      <span>❤️ Survie <b>${p.rush_survival || '—'}</b></span>
+    </div>
+    <h3 class="sub-title">Évolution</h3>
+    ${curve.length >= 2 ? ratingChart(curve) : '<p class="empty">Pas encore de courbe : elle apparaîtra à sa prochaine connexion.</p>'}
+    <h3 class="sub-title">Derniers problèmes</h3>
+    ${recent.length ? historyHtml(recent) : '<p class="empty">Pas encore d’historique : il apparaîtra à sa prochaine connexion.</p>'}`;
+  box.scrollTop = 0;
 }
 
 function openLeaderboard() {
@@ -1372,12 +1418,25 @@ function openLeaderboard() {
       <div><h2>Classement</h2><p class="muted" id="lb-sub">Tous les joueurs en ligne</p></div>
       <button class="icon-btn" data-close aria-label="Fermer">${ICON.cross}</button>
     </div>
-    <div class="lb-tabs">${LB.BOARDS.map((b) => `<button type="button" data-b="${b.key}" class="${b.key === lbBoard ? 'on' : ''}">${b.icon} ${b.label}</button>`).join('')}</div>
-    <ol class="lb-list" id="lb-list"><li class="lb-empty">Chargement…</li></ol>
-    <div class="lb-me" id="lb-me"></div>
-    <label class="toggle lb-opt"><input type="checkbox" id="lb-on" ${me.online.on ? 'checked' : ''}><span>Apparaître dans le classement <small class="muted">(ton nom et ton avatar sont publics)</small></span></label>
+    <div class="lb-main">
+      <div class="lb-tabs">${LB.BOARDS.map((b) => `<button type="button" data-b="${b.key}" class="${b.key === lbBoard ? 'on' : ''}">${b.icon} ${b.label}</button>`).join('')}</div>
+      <ol class="lb-list" id="lb-list"><li class="lb-empty">Chargement…</li></ol>
+      <div class="lb-me" id="lb-me"></div>
+      <p class="muted small center lb-hint">Clique sur un joueur pour voir sa fiche.</p>
+      <label class="toggle lb-opt"><input type="checkbox" id="lb-on" ${me.online.on ? 'checked' : ''}><span>Apparaître dans le classement <small class="muted">(ton nom et ton avatar sont publics)</small></span></label>
+    </div>
+    <div class="lb-detail" id="lb-detail"></div>
   `, { wide: true });
   const el = m.el;
+  el.addEventListener('click', (e) => {
+    const back = e.target.closest('[data-lb-back]');
+    if (back) {
+      el.classList.remove('lb-showing');
+      return;
+    }
+    const row = e.target.closest('[data-player]');
+    if (row && !e.target.closest('a')) lbPlayer(el, row.dataset.player);
+  });
   let seq = 0;
 
   async function load() {
@@ -1401,7 +1460,7 @@ function openLeaderboard() {
       } else if (!LB.eligible(me)) {
         meBox.innerHTML = '<p class="muted center">Résous un problème pour entrer dans le classement.</p>';
       } else if (!rows.some((r) => r.id === myId)) {
-        const mine = { name: me.name, avatar: me.avatar, rating: Math.round(me.rating), solved: me.wins, best_streak: me.bestStreak,
+        const mine = { id: me.online.id, name: me.name, avatar: me.avatar, peak: Math.round(me.peakRating), rating: Math.round(me.rating), solved: me.wins, best_streak: me.bestStreak,
           rush_180: me.stats.sprintBest[180], rush_300: me.stats.sprintBest[300], rush_survival: me.stats.sprintBest[0], trophies: trophyCount(me) };
         if (mine[board] > 0) {
           const { rank, total } = await LB.rankOf(board, mine[board]);
