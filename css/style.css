@@ -761,3 +761,20 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
   .mode-tab:not(.on) .tab-count { display: none; }
   .mode-tab { padding: 0 10px; }
 }
+
+/* Fiche joueur du classement */
+.lb-row[data-player] { cursor: pointer; }
+.lb-row[data-player]:hover { border-color: #4a5060; }
+.lb-val { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+.lb-ath { color: var(--gold); font-size: 11px; font-weight: 700; }
+.lb-hint { margin: 6px 0 0; }
+.lb-detail { display: none; }
+.lb-showing .lb-main { display: none; }
+.lb-showing .lb-detail { display: block; max-height: min(70vh, 720px); overflow-y: auto; }
+.lb-back { margin-bottom: 8px; }
+.lb-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.lb-head h3 { margin: 0; font-size: 20px; }
+.lb-head p { margin: 2px 0 0; }
+.lb-records { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.lb-records span { padding: 6px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.lb-records b { color: var(--text); margin-left: 4px; }
