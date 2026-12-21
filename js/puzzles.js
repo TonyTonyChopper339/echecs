@@ -97,7 +97,51 @@ async function getJson(url) {
   }
 }
 
+// --- Base complète de Lichess (copie officielle sur Hugging Face) ---
+// Sans compte, l'API de Lichess ne propose rien au-delà de ~2000. Pour les
+// joueurs plus forts, on va chercher des problèmes par tranche de classement
+// dans la base complète (même contenu, domaine public).
+const HF = 'https://datasets-server.huggingface.co/filter';
+export const HF_FROM = 1850;
+const HF_TOTALS_KEY = 'echecs.hf.v1';
+let hfTotals = {};
+try { hfTotals = JSON.parse(localStorage.getItem(HF_TOTALS_KEY) || '{}') || {}; } catch { hfTotals = {}; }
+const hfBand = (rating) => Math.round(rating / 50) * 50;
+const hfPlan = (rating) => ({ angle: 'hf', difficulty: String(hfBand(rating)) });
+
+function slimHF(r) {
+  const mv = String(r?.Moves || '').trim().split(/\s+/);
+  if (!r?.PuzzleId || !r.FEN || mv.length < 2) return null;
+  return {
+    id: r.PuzzleId,
+    rating: r.Rating,
+    fen: r.FEN,
+    setup: mv[0],
+    solution: mv.slice(1),
+    themes: r.Themes || [],
+    gameId: String(r.GameId || '').split(/[/#]/)[0],
+  };
+}
+
+async function fetchHF(center) {
+  // Au-dessus de 2700 il y a peu de problèmes très joués : on assouplit le tri.
+  const strict = center < 2700;
+  const where = `"Rating">=${center - 60} AND "Rating"<=${center + 60} AND `
+    + (strict ? '"RatingDeviation"<=90 AND "NbPlays">=300 AND "Popularity">=70'
+      : '"RatingDeviation"<=120 AND "NbPlays">=50 AND "Popularity">=50');
+  const total = hfTotals[center];
+  const offset = total > 50 ? Math.floor(Math.random() * (total - 50)) : 0;
+  const q = new URLSearchParams({ dataset: 'Lichess/chess-puzzles', config: 'default', split: 'train', where, offset: String(offset), length: '50' });
+  const data = await getJson(`${HF}?${q}`);
+  if (typeof data.num_rows_total === 'number') {
+    hfTotals[center] = data.num_rows_total;
+    try { localStorage.setItem(HF_TOTALS_KEY, JSON.stringify(hfTotals)); } catch { /* stockage plein */ }
+  }
+  return (data.rows || []).map((x) => slimHF(x.row)).filter(Boolean);
+}
+
 async function fetchBatch({ angle, difficulty }) {
+  if (angle === 'hf') return fetchHF(+difficulty);
   const q = new URLSearchParams({ nb: String(BATCH), difficulty });
   try {
     const data = await getJson(`${API}/batch/${encodeURIComponent(angle)}?${q}`);
@@ -151,6 +195,10 @@ export class PuzzleSource {
     const plan = planFor(profile.rating);
     const seen = new Set(profile.seen);
     if (this._unseen(this._key(plan), seen).length < 10) this.refill(plan).catch(() => {});
+    if (profile.rating >= HF_FROM) {
+      const hp = hfPlan(profile.rating);
+      if (this._unseen(this._key(hp), seen).length < 10) this.refill(hp).catch(() => {});
+    }
   }
 
   // Prépare une suite de problèmes de plus en plus difficiles pour le sprint,
@@ -158,7 +206,12 @@ export class PuzzleSource {
   // on rassemble les cinq paliers de difficulté, on part des plus faciles et on
   // monte d'environ 30 points de classement à chaque problème.
   async sprintSequence(profile, count = 90) {
-    const plans = DIFFICULTIES.map((d) => ({ angle: 'mix', difficulty: d.key }));
+    // Les cinq paliers de l'API, plus des problèmes plus durs de la base
+    // complète pour ceux qui vont loin.
+    const plans = [
+      ...DIFFICULTIES.map((d) => ({ angle: 'mix', difficulty: d.key })),
+      ...[2100, 2350, 2600].map((r) => hfPlan(r)),
+    ];
     const seen = new Set(profile.seen);
     await Promise.allSettled(
       plans.filter((p) => this._unseen(this._key(p), seen).length < 25).map((p) => this.refill(p))
@@ -224,6 +277,17 @@ export class PuzzleSource {
         const nbList = this._unseen(nbKey, seen);
         for (const p of nbList) candidates.push({ p, key: nbKey });
         if (nbList.length < 10) this.refill(nbPlan).catch(() => {});
+      }
+      if (plan === main && target >= HF_FROM) {
+        const hp = hfPlan(target);
+        const hKey = this._key(hp);
+        let hList = this._unseen(hKey, seen);
+        // Au-delà de ~2000, l'API ne suffit plus : on attend la base complète.
+        if (hList.length === 0 && target >= 2000) {
+          try { await this.refill(hp); } catch { /* on se contente de l'API */ }
+          hList = this._unseen(hKey, seen);
+        } else if (hList.length < 10) this.refill(hp).catch(() => {});
+        for (const p of hList) candidates.push({ p, key: hKey });
       }
 
       // Parmi les problèmes disponibles, on prend l'un des plus proches du

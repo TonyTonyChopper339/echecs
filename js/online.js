@@ -901,7 +901,9 @@ export function createOnline(d) {
 
 // Problèmes envoyés au serveur pour un duel (juste ce qu'il faut pour les jouer).
 function compact(seq) {
-  return seq.map((p) => ({ id: p.id, pgn: p.pgn, solution: p.solution, rating: p.rating, themes: p.themes || [] }));
+  return seq.map((p) => (p.fen
+    ? { id: p.id, fen: p.fen, setup: p.setup, solution: p.solution, rating: p.rating, themes: p.themes || [] }
+    : { id: p.id, pgn: p.pgn, solution: p.solution, rating: p.rating, themes: p.themes || [] }));
 }
 
 const SWORDS = '<svg viewBox="0 0 24 24" class="ico"><path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M9.5 17.5 21 6V3h-3L6.5 14.5M11 19l-6-6M8 16l-4 4M5 21l-2-2"/></svg>';

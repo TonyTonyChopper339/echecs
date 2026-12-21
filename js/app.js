@@ -50,6 +50,17 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const hue = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 7);
 const uciMove = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), ...(u[4] ? { promotion: u[4] } : {}) });
 
+// Position de départ d'un problème et coup adverse qui le lance. Deux formats :
+// l'API Lichess donne la partie (pgn, dernier coup = coup adverse) ; la base
+// complète donne la position (fen) et le coup adverse (setup).
+function puzzleStart(p) {
+  if (p.fen) return { chess: new Chess(p.fen), last: uciMove(p.setup) };
+  const chess = new Chess();
+  const moves = p.pgn.trim().split(/\s+/);
+  for (let i = 0; i < moves.length - 1; i++) chess.move(moves[i]);
+  return { chess, last: moves[moves.length - 1] };
+}
+
 let data = store.load();
 let me = null;
 const source = new PuzzleSource();
@@ -567,10 +578,7 @@ const game = {
   load(p, practice = false) {
     let chess, last;
     try {
-      chess = new Chess();
-      const moves = p.pgn.trim().split(/\s+/);
-      for (let i = 0; i < moves.length - 1; i++) chess.move(moves[i]);
-      last = moves[moves.length - 1];
+      ({ chess, last } = puzzleStart(p));
       // On vérifie que toute la solution est jouable avant d'afficher le problème.
       const check = new Chess(chess.fen());
       check.move(last);
@@ -1619,10 +1627,7 @@ const sprint = {
     const p = this.seq[this.idx];
     let chess, last;
     try {
-      chess = new Chess();
-      const moves = p.pgn.trim().split(/\s+/);
-      for (let i = 0; i < moves.length - 1; i++) chess.move(moves[i]);
-      last = moves[moves.length - 1];
+      ({ chess, last } = puzzleStart(p));
       const check = new Chess(chess.fen());
       check.move(last);
       for (const u of p.solution) check.move(uciMove(u));
