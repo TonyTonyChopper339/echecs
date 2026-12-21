@@ -9,12 +9,13 @@ const BATCH = 50;
 // Pour un visiteur non connecté, Lichess choisit les problèmes autour de 1500
 // et décale selon la difficulté demandée (−600 … +600). Chaque palier couvre
 // environ 300 points de classement de problème.
+// Médianes mesurées en décembre 2026 (affinées ensuite par l'appli).
 const DIFFICULTIES = [
-  { key: 'easiest', center: 850 },
-  { key: 'easier', center: 1150 },
-  { key: 'normal', center: 1450 },
-  { key: 'harder', center: 1750 },
-  { key: 'hardest', center: 2050 },
+  { key: 'easiest', center: 980 },
+  { key: 'easier', center: 1160 },
+  { key: 'normal', center: 1500 },
+  { key: 'harder', center: 1780 },
+  { key: 'hardest', center: 1950 },
 ];
 
 // Thèmes de secours, utilisés si tous les problèmes du thème principal ont
@@ -28,12 +29,34 @@ export class LichessError extends Error {
   }
 }
 
+// Classement réel des problèmes que Lichess envoie pour chaque palier, appris
+// au fil des lots reçus (les valeurs ci-dessus ne sont qu'un point de départ).
+const CENTERS_KEY = 'echecs.centres.v1';
+let centers = {};
+try { centers = JSON.parse(localStorage.getItem(CENTERS_KEY) || '{}') || {}; } catch { centers = {}; }
+const centerOf = (key) => centers[key] ?? DIFFICULTIES.find((d) => d.key === key).center;
+
+function learn(difficulty, list) {
+  if (list.length < 5) return;
+  const rs = list.map((p) => p.rating).sort((a, b) => a - b);
+  const median = rs[rs.length >> 1];
+  centers[difficulty] = centers[difficulty] ? Math.round(centers[difficulty] * 0.6 + median * 0.4) : median;
+  try { localStorage.setItem(CENTERS_KEY, JSON.stringify(centers)); } catch { /* stockage plein */ }
+}
+
 function difficultyFor(rating) {
   let best = DIFFICULTIES[0];
   for (const d of DIFFICULTIES) {
-    if (Math.abs(d.center - rating) < Math.abs(best.center - rating)) best = d;
+    if (Math.abs(centerOf(d.key) - rating) < Math.abs(centerOf(best.key) - rating)) best = d;
   }
   return best.key;
+}
+
+// Palier voisin, du côté du classement du joueur (plus dur s'il est au-dessus).
+function neighbourFor(difficulty, rating) {
+  const i = DIFFICULTIES.findIndex((d) => d.key === difficulty);
+  const j = rating > centerOf(difficulty) ? i + 1 : i - 1;
+  return DIFFICULTIES[j]?.key || null;
 }
 
 // Choisit le type de problème selon le classement du joueur.
@@ -110,6 +133,7 @@ export class PuzzleSource {
     if (this.inflight.has(key)) return this.inflight.get(key);
     const job = fetchBatch(plan)
       .then((list) => {
+        if (plan.angle === 'mix') learn(plan.difficulty, list);
         const cur = this.cache[key] || [];
         const ids = new Set(cur.map((p) => p.id));
         for (const p of list) if (!ids.has(p.id)) cur.push(p);
@@ -188,11 +212,25 @@ export class PuzzleSource {
       }
       if (list.length === 0) continue;
 
+      // On regarde aussi le palier voisin (du côté du joueur) : quand le joueur
+      // est entre deux paliers, ou que les problèmes proches de son niveau ont
+      // déjà été joués, ça évite de lui servir des problèmes trop faciles ou
+      // trop durs.
+      const candidates = list.map((p) => ({ p, key }));
+      const nbDiff = plan === main ? neighbourFor(plan.difficulty, target) : null;
+      if (nbDiff) {
+        const nbPlan = { angle: plan.angle, difficulty: nbDiff };
+        const nbKey = this._key(nbPlan);
+        const nbList = this._unseen(nbKey, seen);
+        for (const p of nbList) candidates.push({ p, key: nbKey });
+        if (nbList.length < 10) this.refill(nbPlan).catch(() => {});
+      }
+
       // Parmi les problèmes disponibles, on prend l'un des plus proches du
       // niveau du joueur : la difficulté suit sa progression.
-      const sorted = [...list].sort((a, b) => Math.abs(a.rating - target) - Math.abs(b.rating - target));
-      const pick = sorted[Math.floor(Math.random() * Math.min(3, sorted.length))];
-      this.cache[key] = list.filter((p) => p.id !== pick.id);
+      candidates.sort((a, b) => Math.abs(a.p.rating - target) - Math.abs(b.p.rating - target));
+      const { p: pick, key: from } = candidates[Math.floor(Math.random() * Math.min(3, candidates.length))];
+      this.cache[from] = this.cache[from].filter((p) => p.id !== pick.id);
       store.saveCache(this.cache);
       if (this.cache[key].length < 10) this.refill(plan).catch(() => {});
       return pick;
