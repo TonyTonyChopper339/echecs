@@ -1043,7 +1043,7 @@ const game = {
       this.feedback('win', `${pick(['Bravo !', 'Superbe !', 'Bien joué !', 'Magnifique !'])} <b>+${this.lastDelta} points</b>`);
     } else if (res === 'help') {
       sfx.play('good');
-      this.feedback('win', 'Résolu avec un indice. Pas de points cette fois, mais bien joué !');
+      this.feedback('neutral', 'Résolu avec un indice : il compte comme raté. Essaie sans au prochain !');
     } else {
       sfx.play('good');
       this.feedback('neutral', 'Résolu ! L\'erreur du début compte quand même. Courage pour le prochain.');
@@ -1098,12 +1098,16 @@ const game = {
   hint() {
     if (this.state !== 'play') return;
     const exp = this.puzzle.solution[this.step];
+    // Comme sur Chess.com : un indice, et le problème compte comme raté.
+    const first = !this.recorded;
+    if (first) this.record('loss');
     this.hinted = true;
     this.hintLevel = Math.min(2, this.hintLevel + 1);
     board.setHints(this.hintLevel === 1 ? [exp.slice(0, 2)] : [exp.slice(0, 2), exp.slice(2, 4)]);
-    this.feedback('info', this.hintLevel === 1
+    const cost = first && this.lastDelta ? ` <small>(indice : problème compté comme raté, ${this.lastDelta} points)</small>` : '';
+    this.feedback('info', (this.hintLevel === 1
       ? 'C\'est cette pièce qu\'il faut jouer. Encore un indice ?'
-      : 'Et voici la case où elle doit aller !');
+      : 'Et voici la case où elle doit aller !') + cost);
     this.updateButtons();
   },
 
