@@ -153,6 +153,32 @@ async function fetchHF(center) {
   return (data.rows || []).map((x) => slimHF(x.row)).filter(Boolean);
 }
 
+// La copie de la base date de quelques mois : le classement d'un problème a pu
+// bouger depuis sur Lichess. Pour le problème choisi, on demande sa valeur
+// actuelle (c'est elle qui compte pour les points, comme sur Lichess).
+const LIVE_KEY = 'echecs.live.v1';
+let liveRatings = {};
+try { liveRatings = JSON.parse(localStorage.getItem(LIVE_KEY) || '{}') || {}; } catch { liveRatings = {}; }
+
+function refreshRating(p) {
+  if (!p?.fen) return;
+  if (liveRatings[p.id]) {
+    p.rating = liveRatings[p.id];
+    return;
+  }
+  getJson(`${API}/${encodeURIComponent(p.id)}`, 6000)
+    .then((data) => {
+      const r = data?.puzzle?.rating;
+      if (typeof r !== 'number') return;
+      p.rating = r;
+      liveRatings[p.id] = r;
+      const keys = Object.keys(liveRatings);
+      if (keys.length > 3000) for (const k of keys.slice(0, keys.length - 3000)) delete liveRatings[k];
+      try { localStorage.setItem(LIVE_KEY, JSON.stringify(liveRatings)); } catch { /* stockage plein */ }
+    })
+    .catch(() => { /* on garde la valeur de la copie */ });
+}
+
 async function fetchBatch({ angle, difficulty }) {
   if (angle === 'hf') return fetchHF(+difficulty);
   const q = new URLSearchParams({ nb: String(BATCH), difficulty });
@@ -318,6 +344,7 @@ export class PuzzleSource {
       const { p: pick, key: from } = candidates[Math.floor(Math.random() * Math.min(3, candidates.length))];
       this.cache[from] = this.cache[from].filter((p) => p.id !== pick.id);
       store.saveCache(this.cache);
+      refreshRating(pick);
       if (this.cache[key].length < 10) this.refill(plan).catch(() => {});
       return pick;
     }
