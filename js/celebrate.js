@@ -220,7 +220,16 @@ function repoInfo() {
   };
 }
 
-export const labelOf = (file) => file.replace(AUDIO_EXT, '').replace(/[_-]+/g, ' ').trim();
+// Nom affiché : sans extension, parenthèses, crochets ni émojis.
+export const labelOf = (file) => file
+  .replace(AUDIO_EXT, '')
+  .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+  .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '')
+  .replace(/_+/g, ' ')
+  .replace(/\s+-\s+/g, ' – ')
+  .replace(/\s+/g, ' ')
+  .replace(/^[\s–-]+|[\s–-]+$/g, '')
+  .trim() || file;
 
 export function repoList() {
   return repoSounds || { win: [], fail: [] };
