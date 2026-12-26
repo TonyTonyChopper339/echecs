@@ -95,9 +95,12 @@ export function normalizeProfile(p) {
       cheerWhen: ['all', 'streak', 'hard'].includes(p.settings?.cheerWhen) ? p.settings.cheerWhen : 'all',
       failSound: normFail(p.settings?.failSound),
       volume: vol(p.settings?.volume),
-      // Célébrations à 25 % par défaut (les profils d'avant ce réglage y passent une fois).
-      cheerVolume: p.settings?.cvolV === 2 ? vol(p.settings.cheerVolume, 25) : 25,
-      cvolV: 2,
+      // Célébrations à 35 % par défaut. Les profils qui avaient l'ancien défaut (25 %)
+      // ou aucun réglage y passent une fois ; un volume choisi à la main est gardé.
+      cheerVolume: p.settings?.cvolV === 3 ? vol(p.settings.cheerVolume, 35)
+        : p.settings?.cvolV === 2 && vol(p.settings.cheerVolume, 25) !== 25 ? vol(p.settings.cheerVolume, 35)
+        : 35,
+      cvolV: 3,
       onlineTc: ['1+0', '2+1', '3+0', '3+2', '5+0', '10+0', '15+10', 'none'].includes(p.settings?.onlineTc) ? p.settings.onlineTc : '5+0',
       onlineColor: ['w', 'b', 'r'].includes(p.settings?.onlineColor) ? p.settings.onlineColor : 'r',
     },
