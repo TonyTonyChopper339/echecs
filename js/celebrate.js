@@ -40,7 +40,7 @@ export function shouldCheer(when, { streak = 0, gap = 0 } = {}) {
   return true;
 }
 
-let cheerVolume = 0.8;
+let cheerVolume = 0.25;
 export function setCheerVolume(v) {
   cheerVolume = Math.max(0, Math.min(1, v));
 }

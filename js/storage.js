@@ -91,7 +91,9 @@ export function normalizeProfile(p) {
       cheerWhen: ['all', 'streak', 'hard'].includes(p.settings?.cheerWhen) ? p.settings.cheerWhen : 'all',
       failSound: normFail(p.settings?.failSound),
       volume: vol(p.settings?.volume),
-      cheerVolume: vol(p.settings?.cheerVolume),
+      // Célébrations à 25 % par défaut (les profils d'avant ce réglage y passent une fois).
+      cheerVolume: p.settings?.cvolV === 2 ? vol(p.settings.cheerVolume, 25) : 25,
+      cvolV: 2,
       onlineTc: ['1+0', '2+1', '3+0', '3+2', '5+0', '10+0', '15+10', 'none'].includes(p.settings?.onlineTc) ? p.settings.onlineTc : '5+0',
       onlineColor: ['w', 'b', 'r'].includes(p.settings?.onlineColor) ? p.settings.onlineColor : 'r',
     },
@@ -114,7 +116,7 @@ function normFail(v) {
   if (typeof v === 'string' && (v === 'bande' || /^repo:.{1,120}$/.test(v))) return v;
   return ['off', 'ballon', 'womp', 'bonk', 'buzzer', 'random', 'custom'].includes(v) ? v : old[v] || 'off';
 }
-const vol = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 80);
+const vol = (v, def = 80) => (Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : def);
 
 // Identité pour le classement en ligne (id public + clé secrète locale).
 function normalizeOnline(o) {
