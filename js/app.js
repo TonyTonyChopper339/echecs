@@ -343,6 +343,7 @@ function applySettings() {
   setVolume(me.settings.volume / 100);
   Cheer.setCheerVolume(me.settings.cheerVolume / 100);
   Cheer.setCheerMax(me.settings.cheerMax);
+  Cheer.setExcluded(me.settings.cheerExcluded);
   Cheer.loadRepoSounds().catch(() => {});
   Cheer.preload(me.settings.cheer, 'win');
   Cheer.preload(me.settings.cheerStreak, 'win');
@@ -502,10 +503,12 @@ function openSettings() {
       <div class="seg cheer-moment">${CHEER_FIELDS.filter((f) => f.slot === 'win').map((f, i) => `<button type="button" data-set="${f.set}" class="${i === 0 ? 'on' : ''}">${f.tab}</button>`).join('')}</div>
       <p class="muted small cheer-hint">${CHEER_FIELDS[0].hint}</p>
       <div class="cheer-grid" data-slot="win" data-set="cheer">${Cheer.CHEERS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.cheer ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span><em>${x.label}</em></button>`).join('')}</div>
+      <details class="rand-pick" data-slot="win"><summary>Sons inclus dans le hasard</summary><div class="rand-list"></div></details>
     </div>
     <div class="field">
       <span>Son quand tu rates</span>
       <div class="cheer-grid" data-slot="fail" data-set="failSound">${Cheer.FAILS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.failSound ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span><em>${x.label}</em></button>`).join('')}</div>
+      <details class="rand-pick" data-slot="fail"><summary>Sons inclus dans le hasard</summary><div class="rand-list"></div></details>
     </div>
     <div class="field my-sounds-field" ${usesMine(s, 'win') || usesMine(s, 'fail') ? '' : 'hidden'}>
       <span>Mes sons <small class="muted">(gardés sur cet appareil)</small></span>
@@ -641,8 +644,41 @@ function openSettings() {
     if (key === 'off') sfx.play(slot === 'win' ? 'win' : 'bad');
     else (slot === 'win' ? Cheer.cheer : Cheer.fail)(key);
   }));
+  // Sons tirés au hasard : chacun coche ceux qu'il veut entendre.
+  const renderRand = () => {
+    el.querySelectorAll('.rand-pick').forEach((box) => {
+      const slot = box.dataset.slot;
+      const { builtin, repo } = Cheer.randomPool(slot);
+      const item = (x) => {
+        const id = `${slot}:${x.key}`;
+        return `<label class="rand-item"><input type="checkbox" data-id="${esc(id)}" ${s.cheerExcluded.includes(id) ? '' : 'checked'}><span>${x.icon}</span><em>${esc(x.label)}</em></label>`;
+      };
+      const all = [...repo, ...builtin];
+      const on = all.filter((x) => !s.cheerExcluded.includes(`${slot}:${x.key}`)).length;
+      box.querySelector('summary').textContent = `Sons inclus dans le hasard (${on}/${all.length})`;
+      box.querySelector('.rand-list').innerHTML = `
+        ${repo.length ? `<p class="muted small">La bande — utilisés par « La bande (au hasard) » et « Au hasard »</p>${repo.map(item).join('')}` : ''}
+        <p class="muted small">Sons de l’appli — utilisés par « Au hasard »</p>${builtin.map(item).join('')}`;
+    });
+  };
+  renderRand();
+  el.querySelectorAll('.rand-pick').forEach((box) => box.addEventListener('change', (e) => {
+    const cb = e.target.closest('input[data-id]');
+    if (!cb) return;
+    const id = cb.dataset.id;
+    s.cheerExcluded = cb.checked ? s.cheerExcluded.filter((x) => x !== id) : [...new Set([...s.cheerExcluded, id])];
+    applySettings();
+    save();
+    renderRand();
+    // On fait écouter le son qu'on vient de remettre
+    if (cb.checked) {
+      const [slot, ...rest] = id.split(':');
+      (slot === 'win' ? Cheer.cheer : Cheer.fail)(rest.join(':'));
+    }
+  }));
   // Sons déposés dans le dépôt (sounds/reussite/ et sounds/rate/) : visibles par tous.
   Cheer.loadRepoSounds(true).then((list) => {
+    renderRand();
     el.querySelectorAll('.cheer-grid').forEach((grid) => {
       const items = list[grid.dataset.slot] || [];
       if (!items.length) return;

@@ -309,6 +309,21 @@ function playCut(buf, from, until) {
 // ---------------------------------------------------------------- appels
 const WIN_KEYS = CHEERS.map((c) => c.key).filter((k) => !['off', 'random', 'custom'].includes(k));
 
+// Sons retirés du hasard par le joueur : « win:repo:fichier.mp3 », « fail:womp »…
+let excluded = new Set();
+export function setExcluded(list) {
+  excluded = new Set(Array.isArray(list) ? list : []);
+}
+const allowed = (slot, key) => !excluded.has(`${slot}:${key}`);
+
+// Sons pouvant être tirés au hasard pour un emplacement (avant exclusions).
+export function randomPool(slot) {
+  const builtin = (slot === 'win' ? CHEERS : FAILS).filter((c) => !['off', 'random', 'custom'].includes(c.key))
+    .map((c) => ({ key: c.key, label: c.label, icon: c.icon }));
+  const repo = (repoSounds?.[slot] || []).map((r) => ({ key: `repo:${r.file}`, label: r.label, icon: '🔥' }));
+  return { builtin, repo };
+}
+
 function playKind(slot, kind) {
   if (!kind || kind === 'off') return false;
   try {
@@ -322,13 +337,18 @@ function playKind(slot, kind) {
       return true;
     }
     if (kind === 'bande') {
-      if (!repo.length) return false;
-      playRepo(slot, repo[Math.floor(Math.random() * repo.length)].file);
+      const pool = repo.filter((r) => allowed(slot, `repo:${r.file}`));
+      if (!pool.length) return false;
+      playRepo(slot, pool[Math.floor(Math.random() * pool.length)].file);
       return true;
     }
     const builtin = slot === 'win' ? WIN_KEYS : FAILS.map((f) => f.key).filter((k) => !['off', 'random', 'custom'].includes(k));
     if (kind === 'random') {
-      const all = [...builtin.map((k) => ({ k })), ...repo.map((r) => ({ file: r.file }))];
+      const all = [
+        ...builtin.filter((k) => allowed(slot, k)).map((k) => ({ k })),
+        ...repo.filter((r) => allowed(slot, `repo:${r.file}`)).map((r) => ({ file: r.file })),
+      ];
+      if (!all.length) return false;
       const pick = all[Math.floor(Math.random() * all.length)];
       if (pick.file) playRepo(slot, pick.file);
       else playFile(`${slot === 'win' ? 'fete' : 'rate'}-${pick.k}`);
