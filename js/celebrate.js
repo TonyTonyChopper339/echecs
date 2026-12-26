@@ -23,6 +23,7 @@ export const FAILS = [
   { key: 'womp', label: 'Womp womp', icon: '😬' },
   { key: 'bonk', label: 'Bonk', icon: '🔨' },
   { key: 'buzzer', label: 'Buzzer', icon: '🚫' },
+  { key: 'random', label: 'Au hasard', icon: '🎲' },
   { key: 'custom', label: 'Mes sons', icon: '🎵' },
 ];
 
@@ -82,7 +83,13 @@ function playFile(name) {
 
 // Télécharge à l'avance le son choisi, pour qu'il parte sans délai.
 export function preload(kind, slot = 'win') {
-  if (!kind || ['off', 'random', 'custom'].includes(kind)) return;
+  if (!kind || ['off', 'random', 'custom', 'bande'].includes(kind)) return;
+  if (kind.startsWith('repo:')) {
+    const file = kind.slice(5);
+    const k = `r:${slot}/${file}`;
+    if (!cache[k]) cache[k] = fetch(`${DIRS[slot]}/${encodeURIComponent(file)}`).then((r) => (r.ok ? r.arrayBuffer() : null)).then(decode).then((b) => (cache[k] = b));
+    return;
+  }
   const name = `${slot === 'win' ? 'fete' : 'rate'}-${kind}`;
   const k = `f:${name}`;
   if (!cache[k]) cache[k] = fetch(`sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : null)).then(decode).then((b) => (cache[k] = b));
@@ -95,19 +102,22 @@ let dbPromise = null;
 function db() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore('sons', { keyPath: 'id' });
+      const req = indexedDB.open(DB, 2);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('sons')) d.createObjectStore('sons', { keyPath: 'id' });
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
   }
   return dbPromise;
 }
-async function tx(mode, fn) {
+async function tx(mode, fn, store = 'sons') {
   const d = await db();
   return new Promise((resolve, reject) => {
-    const t = d.transaction('sons', mode);
-    const res = fn(t.objectStore('sons'));
+    const t = d.transaction(store, mode);
+    const res = fn(t.objectStore(store));
     t.oncomplete = () => resolve(res?.result ?? res);
     t.onerror = () => reject(t.error);
   });
@@ -142,9 +152,9 @@ async function migrateOld() {
   }
 }
 
-async function addRaw(slot, name, bytes) {
+async function addRaw(slot, name, bytes, mime = 'audio/mpeg') {
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-  await tx('readwrite', (st) => st.put({ id, slot, name, data: bytes }));
+  await tx('readwrite', (st) => st.put({ id, slot, name, data: bytes, mime }));
   mine = mine || [];
   mine.push({ id, slot, name });
   return id;
@@ -157,7 +167,7 @@ export async function addMine(slot, file) {
   const buf = await decode(bytes);
   if (!buf) throw new Error(`${file.name} : ce n’est pas un son lisible.`);
   await listMine();
-  const id = await addRaw(slot, file.name.replace(/\.[a-z0-9]+$/i, ''), bytes);
+  const id = await addRaw(slot, file.name.replace(/\.[a-z0-9]+$/i, ''), bytes, /^audio\//.test(file.type) ? file.type : 'audio/mpeg');
   cache[`m:${id}`] = buf;
   return id;
 }
@@ -184,36 +194,102 @@ async function playMineRandom(slot) {
   return true;
 }
 
+// ---------------------------------------------------------------- sons du dépôt
+// Les fichiers audio déposés dans sounds/reussite/ et sounds/rate/ du dépôt
+// GitHub apparaissent pour tout le monde. GitHub Pages ne sait pas lister un
+// dossier : on demande la liste à l'API de GitHub (gardée une heure).
+const AUDIO_EXT = /\.(mp3|ogg|wav|m4a|aac|webm|opus)$/i;
+const DIRS = { win: 'sounds/reussite', fail: 'sounds/rate' };
+const REPO_KEY = 'echecs.sons-depot.v1';
+let repoSounds = null; // { win: [{ file, label }], fail: [...] }
+
+function repoInfo() {
+  // https://<owner>.github.io/<repo>/  →  owner, repo
+  const gh = location.hostname.endsWith('.github.io');
+  return {
+    owner: gh ? location.hostname.split('.')[0] : 'TonyTonyChopper339',
+    repo: gh ? (location.pathname.split('/')[1] || 'echecs') : 'echecs',
+  };
+}
+
+export const labelOf = (file) => file.replace(AUDIO_EXT, '').replace(/[_-]+/g, ' ').trim();
+
+export function repoList() {
+  return repoSounds || { win: [], fail: [] };
+}
+
+export async function loadRepoSounds(force = false) {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(REPO_KEY) || 'null'); } catch { /* rien */ }
+  if (!force && saved && Date.now() - saved.at < 3600 * 1000) return (repoSounds = saved.list);
+  const { owner, repo } = repoInfo();
+  const list = { win: [], fail: [] };
+  try {
+    for (const slot of ['win', 'fail']) {
+      const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${DIRS[slot]}`, { headers: { Accept: 'application/vnd.github+json' } });
+      if (r.status === 404) continue; // dossier pas encore créé
+      if (!r.ok) throw new Error(`GitHub ${r.status}`);
+      const items = await r.json();
+      list[slot] = (Array.isArray(items) ? items : [])
+        .filter((it) => it.type === 'file' && AUDIO_EXT.test(it.name))
+        .map((it) => ({ file: it.name, label: labelOf(it.name) }))
+        .sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+    }
+    repoSounds = list;
+    try { localStorage.setItem(REPO_KEY, JSON.stringify({ at: Date.now(), list })); } catch { /* rien */ }
+  } catch {
+    repoSounds = saved?.list || list; // limite de l'API atteinte, ou hors ligne
+  }
+  return repoSounds;
+}
+
+function playRepo(slot, file) {
+  const k = `r:${slot}/${file}`;
+  if (cache[k] instanceof AudioBuffer) return play(cache[k]);
+  if (!cache[k]) {
+    cache[k] = fetch(`${DIRS[slot]}/${encodeURIComponent(file)}`)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then(decode)
+      .then((b) => (cache[k] = b));
+  }
+  cache[k].then?.(play);
+}
+
 // ---------------------------------------------------------------- appels
 const WIN_KEYS = CHEERS.map((c) => c.key).filter((k) => !['off', 'random', 'custom'].includes(k));
 
-export function cheer(kind) {
+function playKind(slot, kind) {
   if (!kind || kind === 'off') return false;
   try {
     if (kind === 'custom') {
-      playMineRandom('win').catch(() => {});
+      playMineRandom(slot).catch(() => {});
       return true;
     }
-    const k = kind === 'random' ? WIN_KEYS[Math.floor(Math.random() * WIN_KEYS.length)] : kind;
-    if (!WIN_KEYS.includes(k)) return false;
-    playFile(`fete-${k}`);
+    const repo = repoSounds?.[slot] || [];
+    if (kind.startsWith('repo:')) {
+      playRepo(slot, kind.slice(5));
+      return true;
+    }
+    if (kind === 'bande') {
+      if (!repo.length) return false;
+      playRepo(slot, repo[Math.floor(Math.random() * repo.length)].file);
+      return true;
+    }
+    const builtin = slot === 'win' ? WIN_KEYS : FAILS.map((f) => f.key).filter((k) => !['off', 'random', 'custom'].includes(k));
+    if (kind === 'random') {
+      const all = [...builtin.map((k) => ({ k })), ...repo.map((r) => ({ file: r.file }))];
+      const pick = all[Math.floor(Math.random() * all.length)];
+      if (pick.file) playRepo(slot, pick.file);
+      else playFile(`${slot === 'win' ? 'fete' : 'rate'}-${pick.k}`);
+      return true;
+    }
+    if (!builtin.includes(kind)) return false;
+    playFile(`${slot === 'win' ? 'fete' : 'rate'}-${kind}`);
     return true;
   } catch {
     return false;
   }
 }
 
-export function fail(kind) {
-  if (!kind || kind === 'off') return false;
-  try {
-    if (kind === 'custom') {
-      playMineRandom('fail').catch(() => {});
-      return true;
-    }
-    if (!FAILS.some((f) => f.key === kind)) return false;
-    playFile(`rate-${kind}`);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export const cheer = (kind) => playKind('win', kind);
+export const fail = (kind) => playKind('fail', kind);

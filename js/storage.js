@@ -106,11 +106,13 @@ export function normalizeProfile(p) {
 function normCheer(v) {
   const old = { goal: 'applaudissements', haaland: 'tambour', siuu: 'feu-artifice', bang: 'boum', horn: 'petard' };
   const ok = ['off', 'applaudissements', 'feu-artifice', 'petard', 'tambour', 'boum', 'tonnerre', 'tada', 'random', 'custom'];
+  if (typeof v === 'string' && (v === 'bande' || /^repo:.{1,120}$/.test(v))) return v;
   return ok.includes(v) ? v : old[v] || 'off';
 }
 function normFail(v) {
   const old = { trombone: 'womp', nooo: 'ballon', boo: 'buzzer' };
-  return ['off', 'ballon', 'womp', 'bonk', 'buzzer', 'custom'].includes(v) ? v : old[v] || 'off';
+  if (typeof v === 'string' && (v === 'bande' || /^repo:.{1,120}$/.test(v))) return v;
+  return ['off', 'ballon', 'womp', 'bonk', 'buzzer', 'random', 'custom'].includes(v) ? v : old[v] || 'off';
 }
 const vol = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 80);
 

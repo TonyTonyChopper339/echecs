@@ -342,6 +342,7 @@ function applySettings() {
   sfx.setSet(me.settings.soundSet);
   setVolume(me.settings.volume / 100);
   Cheer.setCheerVolume(me.settings.cheerVolume / 100);
+  Cheer.loadRepoSounds().catch(() => {});
   Cheer.preload(me.settings.cheer, 'win');
   Cheer.preload(me.settings.failSound, 'fail');
   if (!PIECE_SETS.some((x) => x.key === me.settings.pieceSet)) me.settings.pieceSet = 'cburnett';
@@ -590,6 +591,20 @@ function openSettings() {
     save();
     (slot === 'win' ? Cheer.cheer : Cheer.fail)(key);
   }));
+  // Sons déposés dans le dépôt (sounds/reussite/ et sounds/rate/) : visibles par tous.
+  Cheer.loadRepoSounds(true).then((list) => {
+    for (const slot of ['win', 'fail']) {
+      const items = list[slot] || [];
+      if (!items.length) continue;
+      const grid = $(`.cheer-grid[data-slot="${slot}"]`, el);
+      const cur = slot === 'win' ? s.cheer : s.failSound;
+      const chips = [
+        ...(items.length > 1 ? [{ key: 'bande', label: 'La bande (au hasard)' }] : []),
+        ...items.map((it) => ({ key: `repo:${it.file}`, label: it.label })),
+      ].map((c) => `<button type="button" class="cheer-pick repo ${c.key === cur ? 'on' : ''}" data-key="${esc(c.key)}" title="${esc(c.label)}"><span>🔥</span>${esc(c.label)}</button>`).join('');
+      grid.querySelector('[data-key="random"]').insertAdjacentHTML('beforebegin', chips);
+    }
+  });
   $('.cheer-when', el).addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
