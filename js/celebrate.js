@@ -50,9 +50,10 @@ const cache = {}; // clé -> AudioBuffer (ou promesse)
 let playing = null; // une seule célébration à la fois
 const MAX_SECONDS = 10;
 
-function play(buf) {
+function play(buf, from = 0) {
   const ac = audio();
   if (!ac || !buf) return;
+  const start = Math.max(0, Math.min(from || 0, buf.duration - 0.05));
   try { playing?.stop(); } catch { /* déjà fini */ }
   const src = ac.createBufferSource();
   src.buffer = buf;
@@ -60,9 +61,9 @@ function play(buf) {
   g.gain.value = cheerVolume;
   src.connect(g).connect(output());
   const t = ac.currentTime;
-  src.start(t);
+  src.start(t, start);
   // Jamais plus de 10 secondes : au-delà, on baisse le son puis on coupe.
-  if (buf.duration > MAX_SECONDS) {
+  if (buf.duration - start > MAX_SECONDS) {
     g.gain.setValueAtTime(cheerVolume, t + MAX_SECONDS - 0.8);
     g.gain.linearRampToValueAtTime(0.0001, t + MAX_SECONDS);
     src.stop(t + MAX_SECONDS + 0.05);
@@ -210,6 +211,9 @@ const AUDIO_EXT = /\.(mp3|ogg|wav|m4a|aac|webm|opus)$/i;
 const DIRS = { win: 'sounds/reussite', fail: 'sounds/rate' };
 const REPO_KEY = 'echecs.sons-depot.v1';
 let repoSounds = null; // { win: [{ file, label }], fail: [...] }
+// Réglages facultatifs par fichier, dans sounds/reussite/reglages.json (et rate/) :
+// { "mon son.mp3": { "debut": 1.5, "fin": 6, "nom": "Siuuu" } }
+let repoTweaks = { win: {}, fail: {} };
 
 function repoInfo() {
   // https://<owner>.github.io/<repo>/  →  owner, repo
@@ -238,22 +242,28 @@ export function repoList() {
 export async function loadRepoSounds(force = false) {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(REPO_KEY) || 'null'); } catch { /* rien */ }
-  if (!force && saved && Date.now() - saved.at < 3600 * 1000) return (repoSounds = saved.list);
+  if (!force && saved && Date.now() - saved.at < 3600 * 1000) {
+    repoTweaks = saved.tweaks || repoTweaks;
+    return (repoSounds = saved.list);
+  }
   const { owner, repo } = repoInfo();
   const list = { win: [], fail: [] };
   try {
     for (const slot of ['win', 'fail']) {
+      repoTweaks[slot] = await fetch(`${DIRS[slot]}/reglages.json`, { cache: 'no-cache' })
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
       const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${DIRS[slot]}`, { headers: { Accept: 'application/vnd.github+json' } });
       if (r.status === 404) continue; // dossier pas encore créé
       if (!r.ok) throw new Error(`GitHub ${r.status}`);
       const items = await r.json();
       list[slot] = (Array.isArray(items) ? items : [])
         .filter((it) => it.type === 'file' && AUDIO_EXT.test(it.name))
-        .map((it) => ({ file: it.name, label: labelOf(it.name) }))
+        .map((it) => ({ file: it.name, label: String(repoTweaks[slot]?.[it.name]?.nom || '').slice(0, 40) || labelOf(it.name) }))
         .sort((a, b) => a.label.localeCompare(b.label, 'fr'));
     }
     repoSounds = list;
-    try { localStorage.setItem(REPO_KEY, JSON.stringify({ at: Date.now(), list })); } catch { /* rien */ }
+    try { localStorage.setItem(REPO_KEY, JSON.stringify({ at: Date.now(), list, tweaks: repoTweaks })); } catch { /* rien */ }
   } catch {
     repoSounds = saved?.list || list; // limite de l'API atteinte, ou hors ligne
   }
@@ -262,14 +272,33 @@ export async function loadRepoSounds(force = false) {
 
 function playRepo(slot, file) {
   const k = `r:${slot}/${file}`;
-  if (cache[k] instanceof AudioBuffer) return play(cache[k]);
+  const tw = repoTweaks[slot]?.[file] || {};
+  const from = Number(tw.debut) || 0;
+  const until = Number(tw.fin) || 0;
+  if (cache[k] instanceof AudioBuffer) return playCut(cache[k], from, until);
   if (!cache[k]) {
     cache[k] = fetch(`${DIRS[slot]}/${encodeURIComponent(file)}`)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then(decode)
       .then((b) => (cache[k] = b));
   }
-  cache[k].then?.(play);
+  cache[k].then?.((b) => playCut(b, from, until));
+}
+
+// Lecture d'un morceau : de « debut » à « fin » (en secondes), 10 s au plus.
+function playCut(buf, from, until) {
+  if (!buf) return;
+  const ac = audio();
+  if (ac && until > from) {
+    const len = Math.min(until, buf.duration) - from;
+    if (len > 0) {
+      const a = Math.round(from * buf.sampleRate);
+      const part = ac.createBuffer(buf.numberOfChannels, Math.max(1, Math.round(len * buf.sampleRate)), buf.sampleRate);
+      for (let c = 0; c < buf.numberOfChannels; c++) part.copyToChannel(buf.getChannelData(c).subarray(a, a + part.length), c);
+      return play(part);
+    }
+  }
+  play(buf, from);
 }
 
 // ---------------------------------------------------------------- appels
