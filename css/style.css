@@ -803,3 +803,6 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .my-list li { display: flex; align-items: center; gap: 8px; }
 .my-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
 .my-add { align-self: flex-start; cursor: pointer; }
+.cheer-pick.repo { border-color: rgba(230,140,60,.45); }
+.cheer-pick.repo.on { border-color: var(--accent); }
+.cheer-pick { overflow: hidden; }
