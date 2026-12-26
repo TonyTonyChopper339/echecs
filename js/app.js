@@ -344,6 +344,8 @@ function applySettings() {
   Cheer.setCheerVolume(me.settings.cheerVolume / 100);
   Cheer.loadRepoSounds().catch(() => {});
   Cheer.preload(me.settings.cheer, 'win');
+  Cheer.preload(me.settings.cheerStreak, 'win');
+  Cheer.preload(me.settings.cheerHard, 'win');
   Cheer.preload(me.settings.failSound, 'fail');
   if (!PIECE_SETS.some((x) => x.key === me.settings.pieceSet)) me.settings.pieceSet = 'cburnett';
   board.setPieceSet(me.settings.pieceSet);
@@ -454,6 +456,23 @@ function tried(list, key) {
   }
 }
 
+// Réglages des célébrations : un son par type de moment.
+const CHEER_FIELDS = [
+  { set: 'cheer', slot: 'win', title: 'Son quand tu réussis', hint: '(clique pour écouter)' },
+  { set: 'cheerStreak', slot: 'win', title: 'Son pour les séries', hint: '(3, 5, 10, 15… réussites d’affilée)' },
+  { set: 'cheerHard', slot: 'win', title: 'Son pour un problème dur', hint: '(au moins 50 points au-dessus de toi)' },
+  { set: 'failSound', slot: 'fail', title: 'Son quand tu rates', hint: '' },
+];
+const usesMine = (s, slot) => CHEER_FIELDS.some((f) => f.slot === slot && s[f.set] === 'custom');
+
+// Quel son pour cette réussite ? Série d'abord, puis problème dur, sinon le son de réussite.
+function cheerKind(s, { streak = 0, gap = 0 } = {}) {
+  const milestone = streak === 3 || (streak >= 5 && streak % 5 === 0);
+  if (milestone && s.cheerStreak !== 'off') return s.cheerStreak;
+  if (gap >= 50 && s.cheerHard !== 'off') return s.cheerHard;
+  return s.cheer;
+}
+
 function openSettings() {
   const s = me.settings;
   const m = modal(`
@@ -473,16 +492,14 @@ function openSettings() {
       <div class="vol-row"><span>Général</span><input type="range" min="0" max="100" step="5" id="set-vol" value="${s.volume}"><b id="set-vol-v">${s.volume}%</b></div>
       <div class="vol-row"><span>Célébrations</span><input type="range" min="0" max="100" step="5" id="set-cvol" value="${s.cheerVolume}"><b id="set-cvol-v">${s.cheerVolume}%</b></div>
     </div>
-    <div class="field">
-      <span>Célébration quand tu réussis <small class="muted">(clique pour écouter)</small></span>
-      <div class="cheer-grid" data-slot="win">${Cheer.CHEERS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.cheer ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span>${x.label}</button>`).join('')}</div>
-      <div class="seg cheer-when" ${s.cheer === 'off' ? 'hidden' : ''}>${Cheer.WHEN.map((w) => `<button type="button" data-when="${w.key}" class="${w.key === s.cheerWhen ? 'on' : ''}">${w.label}</button>`).join('')}</div>
-      <div class="my-sounds" data-slot="win" ${s.cheer === 'custom' ? '' : 'hidden'}></div>
-    </div>
-    <div class="field">
-      <span>Son quand tu rates</span>
-      <div class="cheer-grid" data-slot="fail">${Cheer.FAILS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.failSound ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span>${x.label}</button>`).join('')}</div>
-      <div class="my-sounds" data-slot="fail" ${s.failSound === 'custom' ? '' : 'hidden'}></div>
+    ${CHEER_FIELDS.map((f) => `<div class="field">
+      <span>${f.title} <small class="muted">${f.hint}</small></span>
+      <div class="cheer-grid" data-slot="${f.slot}" data-set="${f.set}">${(f.slot === 'win' ? Cheer.CHEERS : Cheer.FAILS).map((x) => `<button type="button" class="cheer-pick ${x.key === s[f.set] ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span>${x.label}</button>`).join('')}</div>
+    </div>`).join('')}
+    <div class="field my-sounds-field" ${usesMine(s, 'win') || usesMine(s, 'fail') ? '' : 'hidden'}>
+      <span>Mes sons <small class="muted">(gardés sur cet appareil)</small></span>
+      <div class="my-sounds" data-slot="win" ${usesMine(s, 'win') ? '' : 'hidden'}></div>
+      <div class="my-sounds" data-slot="fail" ${usesMine(s, 'fail') ? '' : 'hidden'}></div>
     </div>
     <div class="field">
       <span>Échiquier</span>
@@ -583,34 +600,27 @@ function openSettings() {
     if (!b) return;
     const slot = grid.dataset.slot;
     const key = b.dataset.key;
-    if (slot === 'win') s.cheer = key;
-    else s.failSound = key;
+    s[grid.dataset.set] = key;
     grid.querySelectorAll('.cheer-pick').forEach((x) => x.classList.toggle('on', x === b));
-    if (slot === 'win') $('.cheer-when', el).hidden = key === 'off';
-    $(`.my-sounds[data-slot="${slot}"]`, el).hidden = key !== 'custom';
+    for (const sl of ['win', 'fail']) $(`.my-sounds[data-slot="${sl}"]`, el).hidden = !usesMine(s, sl);
+    $('.my-sounds-field', el).hidden = !usesMine(s, 'win') && !usesMine(s, 'fail');
     save();
-    (slot === 'win' ? Cheer.cheer : Cheer.fail)(key);
+    // Aperçu (le « son normal » rejoue le son habituel)
+    if (key === 'off') sfx.play(slot === 'win' ? 'win' : 'bad');
+    else (slot === 'win' ? Cheer.cheer : Cheer.fail)(key);
   }));
   // Sons déposés dans le dépôt (sounds/reussite/ et sounds/rate/) : visibles par tous.
   Cheer.loadRepoSounds(true).then((list) => {
-    for (const slot of ['win', 'fail']) {
-      const items = list[slot] || [];
-      if (!items.length) continue;
-      const grid = $(`.cheer-grid[data-slot="${slot}"]`, el);
-      const cur = slot === 'win' ? s.cheer : s.failSound;
+    el.querySelectorAll('.cheer-grid').forEach((grid) => {
+      const items = list[grid.dataset.slot] || [];
+      if (!items.length) return;
+      const cur = s[grid.dataset.set];
       const chips = [
-        ...(items.length > 1 ? [{ key: 'bande', label: 'La bande (au hasard)' }] : []),
+        { key: 'bande', label: 'La bande (au hasard)' },
         ...items.map((it) => ({ key: `repo:${it.file}`, label: it.label })),
       ].map((c) => `<button type="button" class="cheer-pick repo ${c.key === cur ? 'on' : ''}" data-key="${esc(c.key)}" title="${esc(c.label)}"><span>🔥</span>${esc(c.label)}</button>`).join('');
       grid.querySelector('[data-key="random"]').insertAdjacentHTML('beforebegin', chips);
-    }
-  });
-  $('.cheer-when', el).addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    s.cheerWhen = b.dataset.when;
-    el.querySelectorAll('.cheer-when button').forEach((x) => x.classList.toggle('on', x === b));
-    save();
+    });
   });
   $('.pieces-grid', el).addEventListener('click', (e) => {
     const b = e.target.closest('.piece-pick');
@@ -1152,7 +1162,8 @@ const game = {
       this.feedback('win', 'Bien joué ! (entraînement : pas de points en jeu)');
     } else if (res === 'win') {
       const s = me.settings;
-      if (!(s.sound && Cheer.shouldCheer(s.cheerWhen, { streak: me.streak, gap: this.puzzle.rating - (me.rating - this.lastDelta) }) && Cheer.cheer(s.cheer))) sfx.play('win');
+      const kind = cheerKind(s, { streak: me.streak, gap: this.puzzle.rating - (me.rating - this.lastDelta) });
+      if (!(s.sound && Cheer.cheer(kind))) sfx.play('win');
       this.feedback('win', `${pick(['Bravo !', 'Superbe !', 'Bien joué !', 'Magnifique !'])} <b>+${this.lastDelta} points</b>`);
     } else if (res === 'help') {
       sfx.play('good');
@@ -2070,7 +2081,8 @@ const online = createOnline({
   $, esc, board, sfx, modal, confirmBox, toast, confetti, avatarHtml, ICON, source, sprint,
   getMe: () => me,
   save,
-  cheerWin: () => me.settings.sound && Cheer.cheer(me.settings.cheer),
+  // Victoire en ligne : un grand moment, on prend le son des séries (sinon celui des réussites).
+  cheerWin: () => me.settings.sound && Cheer.cheer(me.settings.cheerStreak !== 'off' ? me.settings.cheerStreak : me.settings.cheer),
   cheerFail: () => me.settings.sound && Cheer.fail(me.settings.failSound),
   overlay: (html) => game.overlay(html),
   setActive: (c) => { active = c; },

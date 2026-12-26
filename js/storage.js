@@ -88,6 +88,8 @@ export function normalizeProfile(p) {
       sprintDuration: [180, 300, 0].includes(p.settings?.sprintDuration) ? p.settings.sprintDuration : 180,
       anExpand: !!p.settings?.anExpand,
       cheer: normCheer(p.settings?.cheer),
+      cheerStreak: p.settings?.cheerStreak === undefined ? 'bande' : normCheer(p.settings.cheerStreak),
+      cheerHard: p.settings?.cheerHard === undefined ? 'bande' : normCheer(p.settings.cheerHard),
       cheerWhen: ['all', 'streak', 'hard'].includes(p.settings?.cheerWhen) ? p.settings.cheerWhen : 'all',
       failSound: normFail(p.settings?.failSound),
       volume: vol(p.settings?.volume),

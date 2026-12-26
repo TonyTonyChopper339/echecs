@@ -5,7 +5,7 @@
 import { audio, output } from './sound.js';
 
 export const CHEERS = [
-  { key: 'off', label: 'Aucune', icon: '🔇' },
+  { key: 'off', label: 'Son normal', icon: '🔔' },
   { key: 'applaudissements', label: 'Ovation', icon: '👏' },
   { key: 'feu-artifice', label: 'Feu d’artifice', icon: '🎆' },
   { key: 'petard', label: 'Pétard de fête', icon: '🎉' },
@@ -18,7 +18,7 @@ export const CHEERS = [
 ];
 
 export const FAILS = [
-  { key: 'off', label: 'Aucun', icon: '🔇' },
+  { key: 'off', label: 'Son normal', icon: '🔔' },
   { key: 'ballon', label: 'Ballon dégonflé', icon: '🎈' },
   { key: 'womp', label: 'Womp womp', icon: '😬' },
   { key: 'bonk', label: 'Bonk', icon: '🔨' },
