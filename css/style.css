@@ -811,3 +811,16 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .cheer-pick em { font-style: normal; display: block; max-height: 2.4em; overflow: hidden; line-height: 1.2; overflow-wrap: anywhere; text-align: left; }
 .cheer-moment { margin: 2px 0 4px; }
 .cheer-hint { margin: 0 0 8px; }
+/* Sons inclus dans le hasard */
+.rand-pick { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.rand-pick summary { cursor: pointer; padding: 8px 12px; font-size: 13.5px; font-weight: 600; color: var(--muted); list-style: none; }
+.rand-pick summary::before { content: '▸ '; }
+.rand-pick[open] summary::before { content: '▾ '; }
+.rand-pick summary:hover { color: var(--text); }
+.rand-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 10px; padding: 0 12px 10px; }
+.rand-list p { grid-column: 1 / -1; margin: 6px 0 2px; }
+.rand-item { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; min-width: 0; padding: 3px 0; }
+.rand-item input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.rand-item em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg.cheer-max { display: flex; }
+.seg.cheer-max button { flex: 1; min-width: 0; }
