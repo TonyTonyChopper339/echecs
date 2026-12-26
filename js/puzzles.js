@@ -106,6 +106,14 @@ const HF = 'https://datasets-server.huggingface.co/filter';
 export const HF_FROM = 1000;
 let hfDownUntil = 0; // en cas de panne, on la laisse de côté quelques minutes
 const HF_TOTALS_KEY = 'echecs.hf.v1';
+// Nombre de problèmes par tranche (mesuré en décembre 2026, mis à jour à
+// chaque réponse) : il sert à tirer un endroit au hasard dans la tranche dès
+// la première demande, pour que chaque appareil ait des problèmes différents.
+const HF_DEFAULT_TOTALS = {
+  1000: 174829, 1100: 224828, 1200: 259393, 1300: 238384, 1400: 251465, 1500: 244821, 1600: 248273,
+  1700: 209913, 1800: 180077, 1900: 165955, 2000: 151245, 2100: 129070, 2200: 100972, 2300: 68400,
+  2400: 39623, 2500: 24341, 2600: 13633, 2700: 66686, 2800: 34117, 2900: 9424, 3000: 2952,
+};
 let hfTotals = {};
 try { hfTotals = JSON.parse(localStorage.getItem(HF_TOTALS_KEY) || '{}') || {}; } catch { hfTotals = {}; }
 // Tranches fixes de 100 points (centrées sur les centaines) : peu de requêtes
@@ -133,7 +141,7 @@ async function fetchHF(center) {
   const where = `"Rating">=${center - 50} AND "Rating"<=${center + 50} AND `
     + (strict ? '"RatingDeviation"<=90 AND "NbPlays">=300 AND "Popularity">=70'
       : '"RatingDeviation"<=120 AND "NbPlays">=50 AND "Popularity">=50');
-  const total = hfTotals[center];
+  const total = hfTotals[center] ?? HF_DEFAULT_TOTALS[center] ?? 2000;
   const offset = total > 50 ? Math.floor(Math.random() * (total - 50)) : 0;
   const q = new URLSearchParams({ dataset: 'Lichess/chess-puzzles', config: 'default', split: 'train', where, offset: String(offset), length: '50' });
   if (Date.now() < hfDownUntil) throw new LichessError('Base complète indisponible', 0);
@@ -217,6 +225,11 @@ export class PuzzleSource {
     const job = fetchBatch(plan)
       .then((list) => {
         if (plan.angle === 'mix') learn(plan.difficulty, list);
+        // Ordre aléatoire : deux appareils ne joueront pas la même suite.
+        for (let i = list.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [list[i], list[j]] = [list[j], list[i]];
+        }
         const cur = this.cache[key] || [];
         const ids = new Set(cur.map((p) => p.id));
         for (const p of list) if (!ids.has(p.id)) cur.push(p);
@@ -340,7 +353,10 @@ export class PuzzleSource {
 
       // Parmi les problèmes disponibles, on prend l'un des plus proches du
       // niveau du joueur : la difficulté suit sa progression.
-      candidates.sort((a, b) => Math.abs(a.p.rating - target) - Math.abs(b.p.rating - target));
+      // À distance égale (à 25 points près), on préfère la base complète, tirée
+      // au hasard pour chaque appareil, à la sélection commune de l'API.
+      const dist = (c) => Math.abs(c.p.rating - target) + (c.p.fen ? 0 : 25);
+      candidates.sort((a, b) => dist(a) - dist(b));
       const { p: pick, key: from } = candidates[Math.floor(Math.random() * Math.min(3, candidates.length))];
       this.cache[from] = this.cache[from].filter((p) => p.id !== pick.id);
       store.saveCache(this.cache);
