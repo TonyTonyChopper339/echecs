@@ -458,10 +458,10 @@ function tried(list, key) {
 
 // Réglages des célébrations : un son par type de moment.
 const CHEER_FIELDS = [
-  { set: 'cheer', slot: 'win', title: 'Son quand tu réussis', hint: '(clique pour écouter)' },
-  { set: 'cheerStreak', slot: 'win', title: 'Son pour les séries', hint: '(3, 5, 10, 15… réussites d’affilée)' },
-  { set: 'cheerHard', slot: 'win', title: 'Son pour un problème dur', hint: '(au moins 50 points au-dessus de toi)' },
-  { set: 'failSound', slot: 'fail', title: 'Son quand tu rates', hint: '' },
+  { set: 'cheer', slot: 'win', tab: 'Réussite', hint: 'Une réussite normale.' },
+  { set: 'cheerStreak', slot: 'win', tab: 'Série', hint: 'Une série de 3, 5, 10, 15… réussites d’affilée (et les victoires en ligne).' },
+  { set: 'cheerHard', slot: 'win', tab: 'Problème dur', hint: 'Un problème classé au moins 50 points au-dessus de toi.' },
+  { set: 'failSound', slot: 'fail' },
 ];
 const usesMine = (s, slot) => CHEER_FIELDS.some((f) => f.slot === slot && s[f.set] === 'custom');
 
@@ -492,10 +492,16 @@ function openSettings() {
       <div class="vol-row"><span>Général</span><input type="range" min="0" max="100" step="5" id="set-vol" value="${s.volume}"><b id="set-vol-v">${s.volume}%</b></div>
       <div class="vol-row"><span>Célébrations</span><input type="range" min="0" max="100" step="5" id="set-cvol" value="${s.cheerVolume}"><b id="set-cvol-v">${s.cheerVolume}%</b></div>
     </div>
-    ${CHEER_FIELDS.map((f) => `<div class="field">
-      <span>${f.title} <small class="muted">${f.hint}</small></span>
-      <div class="cheer-grid" data-slot="${f.slot}" data-set="${f.set}">${(f.slot === 'win' ? Cheer.CHEERS : Cheer.FAILS).map((x) => `<button type="button" class="cheer-pick ${x.key === s[f.set] ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span>${x.label}</button>`).join('')}</div>
-    </div>`).join('')}
+    <div class="field">
+      <span>Son quand tu réussis <small class="muted">(clique pour écouter)</small></span>
+      <div class="seg cheer-moment">${CHEER_FIELDS.filter((f) => f.slot === 'win').map((f, i) => `<button type="button" data-set="${f.set}" class="${i === 0 ? 'on' : ''}">${f.tab}</button>`).join('')}</div>
+      <p class="muted small cheer-hint">${CHEER_FIELDS[0].hint}</p>
+      <div class="cheer-grid" data-slot="win" data-set="cheer">${Cheer.CHEERS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.cheer ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span><em>${x.label}</em></button>`).join('')}</div>
+    </div>
+    <div class="field">
+      <span>Son quand tu rates</span>
+      <div class="cheer-grid" data-slot="fail" data-set="failSound">${Cheer.FAILS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.failSound ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span><em>${x.label}</em></button>`).join('')}</div>
+    </div>
     <div class="field my-sounds-field" ${usesMine(s, 'win') || usesMine(s, 'fail') ? '' : 'hidden'}>
       <span>Mes sons <small class="muted">(gardés sur cet appareil)</small></span>
       <div class="my-sounds" data-slot="win" ${usesMine(s, 'win') ? '' : 'hidden'}></div>
@@ -595,6 +601,16 @@ function openSettings() {
     });
   });
 
+  // Choix du moment (réussite / série / problème dur) : la grille affiche son son.
+  $('.cheer-moment', el).addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    el.querySelectorAll('.cheer-moment button').forEach((x) => x.classList.toggle('on', x === b));
+    const grid = $('.cheer-grid[data-slot="win"]', el);
+    grid.dataset.set = b.dataset.set;
+    grid.querySelectorAll('.cheer-pick').forEach((x) => x.classList.toggle('on', x.dataset.key === s[b.dataset.set]));
+    $('.cheer-hint', el).textContent = CHEER_FIELDS.find((f) => f.set === b.dataset.set).hint;
+  });
   el.querySelectorAll('.cheer-grid').forEach((grid) => grid.addEventListener('click', (e) => {
     const b = e.target.closest('.cheer-pick');
     if (!b) return;
@@ -618,7 +634,7 @@ function openSettings() {
       const chips = [
         { key: 'bande', label: 'La bande (au hasard)' },
         ...items.map((it) => ({ key: `repo:${it.file}`, label: it.label })),
-      ].map((c) => `<button type="button" class="cheer-pick repo ${c.key === cur ? 'on' : ''}" data-key="${esc(c.key)}" title="${esc(c.label)}"><span>🔥</span>${esc(c.label)}</button>`).join('');
+      ].map((c) => `<button type="button" class="cheer-pick repo ${c.key === cur ? 'on' : ''}" data-key="${esc(c.key)}" title="${esc(c.label)}"><span>🔥</span><em>${esc(c.label)}</em></button>`).join('');
       grid.querySelector('[data-key="random"]').insertAdjacentHTML('beforebegin', chips);
     });
   });
