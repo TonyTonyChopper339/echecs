@@ -48,6 +48,7 @@ export function setCheerVolume(v) {
 // ---------------------------------------------------------------- lecture
 const cache = {}; // clé -> AudioBuffer (ou promesse)
 let playing = null; // une seule célébration à la fois
+const MAX_SECONDS = 10;
 
 function play(buf) {
   const ac = audio();
@@ -58,7 +59,14 @@ function play(buf) {
   const g = ac.createGain();
   g.gain.value = cheerVolume;
   src.connect(g).connect(output());
-  src.start();
+  const t = ac.currentTime;
+  src.start(t);
+  // Jamais plus de 10 secondes : au-delà, on baisse le son puis on coupe.
+  if (buf.duration > MAX_SECONDS) {
+    g.gain.setValueAtTime(cheerVolume, t + MAX_SECONDS - 0.8);
+    g.gain.linearRampToValueAtTime(0.0001, t + MAX_SECONDS);
+    src.stop(t + MAX_SECONDS + 0.05);
+  }
   playing = src;
   src.onended = () => { if (playing === src) playing = null; };
 }
