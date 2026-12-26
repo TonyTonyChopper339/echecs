@@ -806,3 +806,8 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .cheer-pick.repo { border-color: rgba(230,140,60,.45); }
 .cheer-pick.repo.on { border-color: var(--accent); }
 .cheer-pick { overflow: hidden; }
+/* Boutons de sons : libellé sur deux lignes au plus, coupé proprement */
+.cheer-pick { height: auto; min-height: 44px; padding: 6px 10px; }
+.cheer-pick em { font-style: normal; display: block; max-height: 2.4em; overflow: hidden; line-height: 1.2; overflow-wrap: anywhere; text-align: left; }
+.cheer-moment { margin: 2px 0 4px; }
+.cheer-hint { margin: 0 0 8px; }
