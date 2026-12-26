@@ -207,6 +207,15 @@ export class PuzzleSource {
   constructor() {
     this.cache = store.loadCache();
     this.inflight = new Map();
+    // Décembre 2026 : les lots téléchargés avant le tirage au hasard étaient
+    // les mêmes sur tous les appareils. On les jette une fois pour toutes.
+    try {
+      if (!localStorage.getItem('echecs.cache.tirage')) {
+        this.cache = {};
+        store.saveCache(this.cache);
+        localStorage.setItem('echecs.cache.tirage', '1');
+      }
+    } catch { /* stockage indisponible */ }
   }
 
   _key(plan) {
