@@ -87,9 +87,11 @@ export function normalizeProfile(p) {
       pieceSet: typeof p.settings?.pieceSet === 'string' ? p.settings.pieceSet : 'cburnett',
       sprintDuration: [180, 300, 0].includes(p.settings?.sprintDuration) ? p.settings.sprintDuration : 180,
       anExpand: !!p.settings?.anExpand,
-      cheer: ['off', 'goal', 'haaland', 'siuu', 'bang', 'horn', 'random', 'custom'].includes(p.settings?.cheer) ? p.settings.cheer : 'off',
+      cheer: normCheer(p.settings?.cheer),
       cheerWhen: ['all', 'streak', 'hard'].includes(p.settings?.cheerWhen) ? p.settings.cheerWhen : 'all',
-      failSound: ['off', 'trombone', 'nooo', 'boo', 'custom'].includes(p.settings?.failSound) ? p.settings.failSound : 'off',
+      failSound: normFail(p.settings?.failSound),
+      volume: vol(p.settings?.volume),
+      cheerVolume: vol(p.settings?.cheerVolume),
       onlineTc: ['1+0', '2+1', '3+0', '3+2', '5+0', '10+0', '15+10', 'none'].includes(p.settings?.onlineTc) ? p.settings.onlineTc : '5+0',
       onlineColor: ['w', 'b', 'r'].includes(p.settings?.onlineColor) ? p.settings.onlineColor : 'r',
     },
@@ -99,6 +101,18 @@ export function normalizeProfile(p) {
     online: normalizeOnline(p.online),
   };
 }
+
+// Célébrations (les anciens sons synthétisés sont remplacés par des enregistrements).
+function normCheer(v) {
+  const old = { goal: 'applaudissements', haaland: 'tambour', siuu: 'feu-artifice', bang: 'boum', horn: 'petard' };
+  const ok = ['off', 'applaudissements', 'feu-artifice', 'petard', 'tambour', 'boum', 'tonnerre', 'tada', 'random', 'custom'];
+  return ok.includes(v) ? v : old[v] || 'off';
+}
+function normFail(v) {
+  const old = { trombone: 'womp', nooo: 'ballon', boo: 'buzzer' };
+  return ['off', 'ballon', 'womp', 'bonk', 'buzzer', 'custom'].includes(v) ? v : old[v] || 'off';
+}
+const vol = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 80);
 
 // Identité pour le classement en ligne (id public + clé secrète locale).
 function normalizeOnline(o) {

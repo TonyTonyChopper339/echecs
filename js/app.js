@@ -3,7 +3,7 @@ import { Board } from './board.js';
 import * as store from './storage.js';
 import * as R from './rating.js';
 import { PuzzleSource, themeNames } from './puzzles.js';
-import { sfx, SOUND_SETS } from './sound.js';
+import { sfx, SOUND_SETS, setVolume } from './sound.js';
 import * as Cheer from './celebrate.js';
 import { TROPHIES, CATEGORIES, checkTrophies, trophyCount } from './trophies.js';
 import { ensureDaily, applyChallenges, today } from './challenges.js';
@@ -340,6 +340,10 @@ function applySettings() {
   document.documentElement.style.setProperty('--sq-light', t.light);
   document.documentElement.style.setProperty('--sq-dark', t.dark);
   sfx.setSet(me.settings.soundSet);
+  setVolume(me.settings.volume / 100);
+  Cheer.setCheerVolume(me.settings.cheerVolume / 100);
+  Cheer.preload(me.settings.cheer, 'win');
+  Cheer.preload(me.settings.failSound, 'fail');
   if (!PIECE_SETS.some((x) => x.key === me.settings.pieceSet)) me.settings.pieceSet = 'cburnett';
   board.setPieceSet(me.settings.pieceSet);
 }
@@ -464,15 +468,20 @@ function openSettings() {
           <svg viewBox="0 0 24 24" class="ico small"><path d="M11 5 6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>${x.label}</button>`).join('')}</div>
     </div>
     <div class="field">
+      <span>Volume</span>
+      <div class="vol-row"><span>Général</span><input type="range" min="0" max="100" step="5" id="set-vol" value="${s.volume}"><b id="set-vol-v">${s.volume}%</b></div>
+      <div class="vol-row"><span>Célébrations</span><input type="range" min="0" max="100" step="5" id="set-cvol" value="${s.cheerVolume}"><b id="set-cvol-v">${s.cheerVolume}%</b></div>
+    </div>
+    <div class="field">
       <span>Célébration quand tu réussis <small class="muted">(clique pour écouter)</small></span>
-      <div class="cheer-grid" data-slot="win">${Cheer.CHEERS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.cheer ? 'on' : ''}" data-cheer="${x.key}"><span>${x.icon}</span>${x.label}</button>`).join('')}</div>
+      <div class="cheer-grid" data-slot="win">${Cheer.CHEERS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.cheer ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span>${x.label}</button>`).join('')}</div>
       <div class="seg cheer-when" ${s.cheer === 'off' ? 'hidden' : ''}>${Cheer.WHEN.map((w) => `<button type="button" data-when="${w.key}" class="${w.key === s.cheerWhen ? 'on' : ''}">${w.label}</button>`).join('')}</div>
-      <label class="custom-snd" data-slot="win" ${s.cheer === 'custom' ? '' : 'hidden'}><input type="file" accept="audio/*" hidden><span class="btn small">Choisir mon son</span><small class="muted">${esc(Cheer.customName('win') || 'aucun fichier (mp3, 900 Ko max)')}</small></label>
+      <div class="my-sounds" data-slot="win" ${s.cheer === 'custom' ? '' : 'hidden'}></div>
     </div>
     <div class="field">
       <span>Son quand tu rates</span>
-      <div class="cheer-grid" data-slot="fail">${Cheer.FAILS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.failSound ? 'on' : ''}" data-fail="${x.key}"><span>${x.icon}</span>${x.label}</button>`).join('')}</div>
-      <label class="custom-snd" data-slot="fail" ${s.failSound === 'custom' ? '' : 'hidden'}><input type="file" accept="audio/*" hidden><span class="btn small">Choisir mon son</span><small class="muted">${esc(Cheer.customName('fail') || 'aucun fichier (mp3, 900 Ko max)')}</small></label>
+      <div class="cheer-grid" data-slot="fail">${Cheer.FAILS.map((x) => `<button type="button" class="cheer-pick ${x.key === s.failSound ? 'on' : ''}" data-key="${x.key}"><span>${x.icon}</span>${x.label}</button>`).join('')}</div>
+      <div class="my-sounds" data-slot="fail" ${s.failSound === 'custom' ? '' : 'hidden'}></div>
     </div>
     <div class="field">
       <span>Échiquier</span>
@@ -512,19 +521,74 @@ function openSettings() {
     applySettings();
     sfx.preview(s.soundSet);
   });
+  const volInput = (id, key) => $(id, el).addEventListener('input', (e) => {
+    s[key] = +e.target.value;
+    $(`${id}-v`, el).textContent = `${s[key]}%`;
+    applySettings();
+    save();
+  });
+  volInput('#set-vol', 'volume');
+  volInput('#set-cvol', 'cheerVolume');
+  $('#set-cvol', el).addEventListener('change', () => Cheer.cheer(s.cheer === 'off' ? 'applaudissements' : s.cheer));
+  $('#set-vol', el).addEventListener('change', () => sfx.preview(s.soundSet));
+
+  // « Mes sons » : liste des sons importés pour un emplacement.
+  const renderMine = async (slot) => {
+    const box = $(`.my-sounds[data-slot="${slot}"]`, el);
+    const list = (await Cheer.listMine()).filter((m) => m.slot === slot);
+    box.innerHTML = `
+      ${list.length ? `<ul class="my-list">${list.map((m) => `<li>
+          <button type="button" class="icon-btn" data-play="${esc(m.id)}" title="Écouter">▶</button>
+          <span>${esc(m.name)}</span>
+          <button type="button" class="icon-btn" data-del="${esc(m.id)}" title="Supprimer">${ICON.cross}</button>
+        </li>`).join('')}</ul>` : '<p class="muted small">Aucun son importé pour l’instant.</p>'}
+      <label class="btn small my-add"><input type="file" accept="audio/*" multiple hidden>+ Importer des sons</label>
+      <p class="muted small">${list.length > 1 ? 'Un de tes sons est tiré au hasard à chaque fois. ' : ''}Ils restent sur cet appareil (3 Mo max par fichier).</p>`;
+  };
+  ['win', 'fail'].forEach((slot) => {
+    const box = $(`.my-sounds[data-slot="${slot}"]`, el);
+    renderMine(slot);
+    box.addEventListener('click', async (e) => {
+      const play = e.target.closest('[data-play]');
+      const del = e.target.closest('[data-del]');
+      if (play) Cheer.playMine(play.dataset.play);
+      if (del) {
+        await Cheer.removeMine(del.dataset.del);
+        renderMine(slot);
+      }
+    });
+    box.addEventListener('change', async (e) => {
+      const inp = e.target.closest('input[type=file]');
+      if (!inp) return;
+      let last = null;
+      for (const f of inp.files) {
+        try {
+          last = await Cheer.addMine(slot, f);
+        } catch (err) {
+          toast(esc(err.message), 'bad');
+        }
+      }
+      inp.value = '';
+      await renderMine(slot);
+      if (last) {
+        Cheer.playMine(last);
+        toast('Son ajouté (gardé sur cet appareil).');
+      }
+    });
+  });
+
   el.querySelectorAll('.cheer-grid').forEach((grid) => grid.addEventListener('click', (e) => {
     const b = e.target.closest('.cheer-pick');
     if (!b) return;
-    const win = grid.dataset.slot === 'win';
-    if (win) s.cheer = b.dataset.cheer;
-    else s.failSound = b.dataset.fail;
+    const slot = grid.dataset.slot;
+    const key = b.dataset.key;
+    if (slot === 'win') s.cheer = key;
+    else s.failSound = key;
     grid.querySelectorAll('.cheer-pick').forEach((x) => x.classList.toggle('on', x === b));
-    if (win) $('.cheer-when', el).hidden = s.cheer === 'off';
-    const key = win ? s.cheer : s.failSound;
-    $(`.custom-snd[data-slot="${grid.dataset.slot}"]`, el).hidden = key !== 'custom';
+    if (slot === 'win') $('.cheer-when', el).hidden = key === 'off';
+    $(`.my-sounds[data-slot="${slot}"]`, el).hidden = key !== 'custom';
     save();
-    if (key !== 'custom') (win ? Cheer.cheer : Cheer.fail)(key);
-    else if (Cheer.customName(grid.dataset.slot)) (win ? Cheer.cheer : Cheer.fail)('custom');
+    (slot === 'win' ? Cheer.cheer : Cheer.fail)(key);
   }));
   $('.cheer-when', el).addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -533,19 +597,6 @@ function openSettings() {
     el.querySelectorAll('.cheer-when button').forEach((x) => x.classList.toggle('on', x === b));
     save();
   });
-  el.querySelectorAll('.custom-snd input').forEach((inp) => inp.addEventListener('change', async () => {
-    const lab = inp.closest('.custom-snd');
-    const slot = lab.dataset.slot;
-    try {
-      await Cheer.setCustom(slot, inp.files[0]);
-      lab.querySelector('small').textContent = Cheer.customName(slot);
-      (slot === 'win' ? Cheer.cheer : Cheer.fail)('custom');
-      toast('Son enregistré sur cet appareil.');
-    } catch (err) {
-      toast(esc(err.message), 'bad');
-    }
-    inp.value = '';
-  }));
   $('.pieces-grid', el).addEventListener('click', (e) => {
     const b = e.target.closest('.piece-pick');
     if (!b) return;

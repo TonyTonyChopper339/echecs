@@ -3,14 +3,28 @@
 // une table, licence CC0) ; les autres effets sont de petites notes
 // synthétisées.
 let ctx = null;
-function audio() {
+let master = null;
+let volume = 0.8;
+export function audio() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = volume;
+    master.connect(ctx.destination);
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
+}
+// Sortie commune à tous les sons (réglée par le volume général).
+export function output() {
+  audio();
+  return master;
+}
+export function setVolume(v) {
+  volume = Math.max(0, Math.min(1, v));
+  if (master) master.gain.value = volume;
 }
 
 // Jeux de sons pour les pièces (enregistrements CC0, voir sounds/LICENSE-CC0.txt).
@@ -59,7 +73,7 @@ function sample(k, gain = 1) {
     src.buffer = buf;
     const g = ac.createGain();
     g.gain.value = gain;
-    src.connect(g).connect(ac.destination);
+    src.connect(g).connect(master);
     src.start();
   };
   if (!raw[k]) raw[k] = fetch(k).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
@@ -76,7 +90,7 @@ function tone(ac, t, freq, dur, type = 'sine', gain = 0.15) {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(gain, t + 0.015);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(ac.destination);
+  o.connect(g).connect(master);
   o.start(t);
   o.stop(t + dur + 0.05);
 }
