@@ -77,6 +77,8 @@ export function normalizeProfile(p) {
     history: Array.isArray(p.history) ? p.history : [],
     ratingHistory: Array.isArray(p.ratingHistory) && p.ratingHistory.length ? p.ratingHistory : [rating],
     seen: Array.isArray(p.seen) ? p.seen : [],
+    // Problème en cours (repris si la page est rechargée avant la fin).
+    pending: p.pending && typeof p.pending === 'object' && p.pending.id && Array.isArray(p.pending.solution) && (p.pending.pgn || p.pending.fen) ? p.pending : null,
     settings: {
       sound: p.settings?.sound !== false,
       // Passage automatique au problème suivant : activé par défaut depuis la v2 des réglages.

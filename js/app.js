@@ -683,6 +683,12 @@ const game = {
     board.setMovable(null);
     board.setPremovable(null);
     board.setHints([]);
+    // Problème commencé avant un rechargement de la page : on le reprend.
+    if (me.pending && attempt === 0) {
+      if (this.load(me.pending)) return;
+      me.pending = null;
+      save();
+    }
     const slow = setTimeout(() => tok === this.token && this.overlay('<div class="spinner"></div><p>Chargement d\'un problème…</p>'), 250);
     let p;
     try {
@@ -724,7 +730,12 @@ const game = {
     this.recorded = practice;
     this.color = chess.turn() === 'w' ? 'b' : 'w'; // le joueur répond au dernier coup de la partie
     if (!practice) {
-      me.seen.push(p.id);
+      if (!me.seen.includes(p.id)) me.seen.push(p.id);
+      // Gardé jusqu'à la fin du problème : recharger la page ne permet pas de le passer.
+      me.pending = {
+        id: p.id, rating: p.rating, themes: p.themes || [], solution: p.solution,
+        ...(p.fen ? { fen: p.fen, setup: p.setup } : { pgn: p.pgn }), ...(p.gameId ? { gameId: p.gameId } : {}),
+      };
       save();
     }
     this.overlay(null);
@@ -1200,6 +1211,7 @@ const game = {
     me.peakRating = Math.max(me.peakRating, me.rating);
     me.ratingHistory.push(me.rating);
     me.history.unshift({ id: p.id, r: p.rating, res, d, t: Date.now(), th: p.themes.slice(0, 8) });
+    me.pending = null;
     this.recorded = true;
     this.lastDelta = d;
     save();
