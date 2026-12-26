@@ -342,6 +342,7 @@ function applySettings() {
   sfx.setSet(me.settings.soundSet);
   setVolume(me.settings.volume / 100);
   Cheer.setCheerVolume(me.settings.cheerVolume / 100);
+  Cheer.setCheerMax(me.settings.cheerMax);
   Cheer.loadRepoSounds().catch(() => {});
   Cheer.preload(me.settings.cheer, 'win');
   Cheer.preload(me.settings.cheerStreak, 'win');
@@ -493,6 +494,10 @@ function openSettings() {
       <div class="vol-row"><span>Célébrations</span><input type="range" min="0" max="100" step="5" id="set-cvol" value="${s.cheerVolume}"><b id="set-cvol-v">${s.cheerVolume}%</b></div>
     </div>
     <div class="field">
+      <span>Durée des célébrations <small class="muted">(le son est coupé en fondu au-delà)</small></span>
+      <div class="seg cheer-max">${[2, 3, 5, 7, 10].map((n) => `<button type="button" data-max="${n}" class="${n === s.cheerMax ? 'on' : ''}">${n} s</button>`).join('')}</div>
+    </div>
+    <div class="field">
       <span>Son quand tu réussis <small class="muted">(clique pour écouter)</small></span>
       <div class="seg cheer-moment">${CHEER_FIELDS.filter((f) => f.slot === 'win').map((f, i) => `<button type="button" data-set="${f.set}" class="${i === 0 ? 'on' : ''}">${f.tab}</button>`).join('')}</div>
       <p class="muted small cheer-hint">${CHEER_FIELDS[0].hint}</p>
@@ -601,6 +606,17 @@ function openSettings() {
     });
   });
 
+  $('.cheer-max', el).addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    s.cheerMax = +b.dataset.max;
+    el.querySelectorAll('.cheer-max button').forEach((x) => x.classList.toggle('on', x === b));
+    applySettings();
+    save();
+    // Aperçu avec un son de la bande s'il y en a, sinon l'ovation
+    const list = Cheer.repoList().win;
+    Cheer.cheer(list.length ? 'bande' : 'applaudissements');
+  });
   // Choix du moment (réussite / série / problème dur) : la grille affiche son son.
   $('.cheer-moment', el).addEventListener('click', (e) => {
     const b = e.target.closest('button');

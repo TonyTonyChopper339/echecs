@@ -101,6 +101,7 @@ export function normalizeProfile(p) {
         : p.settings?.cvolV === 2 && vol(p.settings.cheerVolume, 25) !== 25 ? vol(p.settings.cheerVolume, 35)
         : 35,
       cvolV: 3,
+      cheerMax: [2, 3, 5, 7, 10].includes(p.settings?.cheerMax) ? p.settings.cheerMax : 10,
       onlineTc: ['1+0', '2+1', '3+0', '3+2', '5+0', '10+0', '15+10', 'none'].includes(p.settings?.onlineTc) ? p.settings.onlineTc : '5+0',
       onlineColor: ['w', 'b', 'r'].includes(p.settings?.onlineColor) ? p.settings.onlineColor : 'r',
     },
