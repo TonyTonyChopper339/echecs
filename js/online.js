@@ -436,10 +436,11 @@ export function createOnline(d) {
       const won = (g.result === '1-0' && mine === 'w') || (g.result === '0-1' && mine === 'b');
       const lost = (g.result === '1-0' && mine === 'b') || (g.result === '0-1' && mine === 'w');
       if (won) {
-        sfx.play('level');
+        if (!d.cheerWin?.()) sfx.play('level');
         confetti();
-      } else if (lost) sfx.play('bad');
-      else sfx.play('win');
+      } else if (lost) {
+        if (!d.cheerFail?.()) sfx.play('bad');
+      } else sfx.play('win');
       d.onGameEnd?.({ won, lost, reason: g.reason });
     },
 
@@ -562,10 +563,11 @@ export function createOnline(d) {
       const g = this.g;
       if (!this.seat) return;
       if (g.winner === this.seat) {
-        sfx.play('level');
+        if (!d.cheerWin?.()) sfx.play('level');
         confetti();
-      } else if (g.winner && g.winner !== 0) sfx.play('bad');
-      else sfx.play('win');
+      } else if (g.winner && g.winner !== 0) {
+        if (!d.cheerFail?.()) sfx.play('bad');
+      } else sfx.play('win');
       d.onBattleEnd?.({ won: g.winner === this.seat, lost: g.winner === 3 - this.seat });
     },
 
