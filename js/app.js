@@ -1351,7 +1351,12 @@ const game = {
   skipOrNext() {
     if (this.state === 'loading') return;
     if (this.state === 'error') return this.next();
-    if (!this.recorded && this.puzzle && ['play', 'wait', 'intro'].includes(this.state)) this.record('loss');
+    if (this.puzzle && ['play', 'wait', 'intro'].includes(this.state)) {
+      if (!this.recorded) this.record('loss');
+      // Le problème qu'on quitte (raté, aidé ou passé) devient « le précédent » :
+      // sinon « Analyser le problème précédent » renverrait à celui d'avant.
+      if (this.history?.length) this.rememberDone();
+    }
     this.next();
   },
 
