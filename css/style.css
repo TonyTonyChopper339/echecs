@@ -824,3 +824,16 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .rand-item em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seg.cheer-max { display: flex; }
 .seg.cheer-max button { flex: 1; min-width: 0; }
+
+/* Mode libre (niveau choisi) */
+.free-card { padding: 10px 12px; }
+.free-seg { grid-template-columns: 1fr 1fr; margin-bottom: 0; }
+.free-seg button { height: 34px; }
+.free-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.free-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent, #81b64c); }
+.free-step { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-weight: 800; font-size: 17px; cursor: pointer; line-height: 1; }
+.free-elo-val { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 17px; }
+.free-score { margin-top: 8px; font-size: 13px; display: flex; gap: 10px; align-items: center; }
+.free-score .ok { color: var(--good, #81b64c); font-weight: 700; }
+.free-score .ko { color: var(--bad, #e05c4f); font-weight: 700; }
+.free-score .link-btn { margin-left: auto; }
