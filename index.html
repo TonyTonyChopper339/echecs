@@ -109,6 +109,20 @@
           <p class="muted small an-help">Joue des coups sur l’échiquier pour explorer, ou clique sur un coup d’une ligne pour jouer la suite jusqu’à lui.</p>
         </div>
 
+        <div class="card free-card">
+          <div class="seg free-seg" id="free-seg" role="group" aria-label="Type de problèmes">
+            <button type="button" data-free="0" class="on" title="Problèmes à ton niveau, qui comptent pour ton classement">Classé</button>
+            <button type="button" data-free="1" title="Tu choisis le niveau ; ton classement ne bouge pas">Libre</button>
+          </div>
+          <div class="free-row" id="free-row" hidden>
+            <button type="button" class="free-step" data-step="-100" aria-label="Moins 100">−</button>
+            <input type="range" id="free-elo" min="600" max="3000" step="50" value="1500" aria-label="Classement des problèmes">
+            <button type="button" class="free-step" data-step="100" aria-label="Plus 100">+</button>
+            <b id="free-elo-val" class="free-elo-val">1500</b>
+          </div>
+          <div class="free-score" id="free-score"></div>
+        </div>
+
         <div class="card status-card">
           <div class="turn" id="turn"><span class="turn-dot"></span><span id="turn-text"></span></div>
           <div class="objective" id="objective"></div>
