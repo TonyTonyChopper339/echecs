@@ -103,13 +103,17 @@ async function getJson(url, timeout = 15000) {
 // domaine public) permet de demander une tranche de classement précise, avec
 // des problèmes neufs à chaque fois : on l'utilise dès 1000 points.
 const HF = 'https://datasets-server.huggingface.co/filter';
-export const HF_FROM = 1000;
+// L'API anonyme de Lichess renvoie toujours les mêmes 50 problèmes, dans le
+// même ordre, pour un palier donné : la base complète (tirée au hasard) sert
+// donc à tous les niveaux, l'API ne vient qu'en secours.
+export const HF_FROM = 400;
 let hfDownUntil = 0; // en cas de panne, on la laisse de côté quelques minutes
 const HF_TOTALS_KEY = 'echecs.hf.v1';
 // Nombre de problèmes par tranche (mesuré en décembre 2026, mis à jour à
 // chaque réponse) : il sert à tirer un endroit au hasard dans la tranche dès
 // la première demande, pour que chaque appareil ait des problèmes différents.
 const HF_DEFAULT_TOTALS = {
+  400: 1740, 500: 7265, 600: 19132, 700: 32288, 800: 64825, 900: 125922,
   1000: 174829, 1100: 224828, 1200: 259393, 1300: 238384, 1400: 251465, 1500: 244821, 1600: 248273,
   1700: 209913, 1800: 180077, 1900: 165955, 2000: 151245, 2100: 129070, 2200: 100972, 2300: 68400,
   2400: 39623, 2500: 24341, 2600: 13633, 2700: 66686, 2800: 34117, 2900: 9424, 3000: 2952,
@@ -267,21 +271,20 @@ export class PuzzleSource {
   // on rassemble les cinq paliers de difficulté, on part des plus faciles et on
   // monte d'environ 30 points de classement à chaque problème.
   async sprintSequence(profile, count = 90) {
-    // Les cinq paliers de l'API, plus des problèmes plus durs de la base
-    // complète pour ceux qui vont loin.
-    const plans = [
-      ...DIFFICULTIES.map((d) => ({ angle: 'mix', difficulty: d.key })),
-      ...[2100, 2300, 2600].map((r) => hfPlan(r)),
-    ];
+    // Base complète tirée au hasard, de 600 à 2800 (une tranche tous les 200
+    // points) ; les paliers de l'API (toujours les mêmes problèmes) en secours.
+    const hfPlans = [];
+    for (let r = 600; r <= 2800; r += 200) hfPlans.push(hfPlan(r));
+    const plans = [...hfPlans, ...DIFFICULTIES.map((d) => ({ angle: 'mix', difficulty: d.key }))];
     const seen = new Set(profile.seen);
     const need = (p) => this._unseen(this._key(p), seen).length < 25;
     const apiJobs = plans.filter((p) => p.angle !== 'hf' && need(p)).map((p) => this.refill(p));
     const hfJobs = plans.filter((p) => p.angle === 'hf' && need(p)).map((p) => this.refill(p));
-    // On attend l'API, et la base complète au plus 2 secondes (sinon elle
-    // servira au prochain sprint).
+    // On attend l'API, et la base complète au plus 4 secondes (ce qui arrive
+    // après servira au prochain sprint).
     await Promise.allSettled([
       ...apiJobs,
-      Promise.race([Promise.allSettled(hfJobs), new Promise((r) => setTimeout(r, 2000))]),
+      Promise.race([Promise.allSettled(hfJobs), new Promise((r) => setTimeout(r, 4000))]),
     ]);
     const pool = [];
     const ids = new Set();
@@ -300,8 +303,9 @@ export class PuzzleSource {
       let bestScore = Infinity;
       for (const pz of pool) {
         if (used.has(pz.id)) continue;
-        // Petite pénalité pour un problème déjà vu, et un peu de hasard.
-        const score = Math.abs(pz.rating - target) + (seen.has(pz.id) ? 120 : 0) + Math.random() * 40;
+        // Un problème déjà vu ou venant de l'API n'est pris que faute de mieux ;
+        // et un peu de hasard.
+        const score = Math.abs(pz.rating - target) + (seen.has(pz.id) ? 400 : 0) + (pz.fen ? 0 : 80) + Math.random() * 40;
         if (score < bestScore) { bestScore = score; best = pz; }
       }
       used.add(best.id);
@@ -383,9 +387,10 @@ export class PuzzleSource {
 
       // Parmi les problèmes disponibles, on prend l'un des plus proches du
       // niveau du joueur : la difficulté suit sa progression.
-      // À distance égale (à 25 points près), on préfère la base complète, tirée
-      // au hasard pour chaque appareil, à la sélection commune de l'API.
-      const dist = (c) => Math.abs(c.p.rating - target) + (c.p.fen ? 0 : 25);
+      // On préfère nettement la base complète, tirée au hasard pour chaque
+      // appareil, à la sélection de l'API (toujours la même) : un problème de
+      // l'API n'est pris que s'il est 80 points plus proche du niveau.
+      const dist = (c) => Math.abs(c.p.rating - target) + (c.p.fen ? 0 : 80);
       candidates.sort((a, b) => dist(a) - dist(b));
       let pool = candidates;
       if (defTurn) {
