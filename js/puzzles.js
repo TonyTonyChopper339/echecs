@@ -251,13 +251,13 @@ export class PuzzleSource {
     return job;
   }
 
-  // Précharge en arrière-plan la catégorie du joueur.
-  prefetch(profile) {
-    const plan = planFor(profile.rating);
+  // Précharge en arrière-plan la catégorie du joueur (ou le classement visé).
+  prefetch(profile, target = profile.rating) {
+    const plan = planFor(target);
     const seen = new Set(profile.seen);
     if (this._unseen(this._key(plan), seen).length < 10) this.refill(plan).catch(() => {});
-    if (profile.rating >= HF_FROM) {
-      const hp = hfPlan(profile.rating);
+    if (target >= HF_FROM) {
+      const hp = hfPlan(target);
       if (this._unseen(this._key(hp), seen).length < 10) this.refill(hp).catch(() => {});
     }
   }
@@ -310,9 +310,11 @@ export class PuzzleSource {
     return seq;
   }
 
-  async next(profile) {
+  // opts.target : classement visé (mode libre) ; opts.defensive : un problème
+  // sur trois environ est pris parmi les problèmes défensifs proches du niveau.
+  async next(profile, opts = {}) {
     const seen = new Set(profile.seen);
-    const target = profile.rating;
+    const target = Number.isFinite(opts.target) ? opts.target : profile.rating;
     const main = planFor(target);
     const plans = [main, ...FALLBACK_ANGLES.map((angle) => ({ angle, difficulty: main.difficulty }))];
 
@@ -360,22 +362,53 @@ export class PuzzleSource {
         for (const p of hList) candidates.push({ p, key: hKey });
       }
 
+      // Réglage « plus de problèmes défensifs » : une réserve de problèmes du
+      // thème défensif (API Lichess) en plus, au même palier de difficulté.
+      // Un quart de « dette » par problème ; quand elle atteint 1, ce problème-ci
+      // sera défensif s'il y en a un assez proche du niveau. Avec ceux qui
+      // tombent naturellement (~13 %), ça fait environ un sur trois.
+      let defTurn = false;
+      if (plan === main && opts.defensive) {
+        this.defDebt = Math.min(2, (this.defDebt || 0) + 0.25);
+        defTurn = this.defDebt >= 0.99;
+      }
+      if (plan === main && opts.defensive) {
+        const dp = { angle: DEF_ANGLES[(this.defAngle = ((this.defAngle || 0) + 1) % DEF_ANGLES.length)], difficulty: main.difficulty };
+        if (defTurn) for (const angle of DEF_ANGLES) {
+          const dKey = this._key({ angle, difficulty: main.difficulty });
+          for (const p of this._unseen(dKey, seen)) candidates.push({ p, key: dKey });
+        }
+        if (this._unseen(this._key(dp), seen).length < 5) this.refill(dp).catch(() => {});
+      }
+
       // Parmi les problèmes disponibles, on prend l'un des plus proches du
       // niveau du joueur : la difficulté suit sa progression.
       // À distance égale (à 25 points près), on préfère la base complète, tirée
       // au hasard pour chaque appareil, à la sélection commune de l'API.
       const dist = (c) => Math.abs(c.p.rating - target) + (c.p.fen ? 0 : 25);
       candidates.sort((a, b) => dist(a) - dist(b));
-      const { p: pick, key: from } = candidates[Math.floor(Math.random() * Math.min(3, candidates.length))];
+      let pool = candidates;
+      if (defTurn) {
+        // Défensifs pas plus éloignés du niveau que le meilleur problème + 150.
+        const limit = dist(candidates[0]) + 150;
+        const def = candidates.filter((c) => dist(c) <= limit && isDefensive(c.p));
+        if (def.length) { pool = def; this.defDebt -= 1; }
+      }
+      const { p: pick, key: from } = pool[Math.floor(Math.random() * Math.min(3, pool.length))];
       this.cache[from] = this.cache[from].filter((p) => p.id !== pick.id);
       store.saveCache(this.cache);
       refreshRating(pick);
-      if (this.cache[key].length < 10) this.refill(plan).catch(() => {});
+      if ((this.cache[key]?.length ?? 0) < 10) this.refill(plan).catch(() => {});
       return pick;
     }
     throw lastError || new LichessError('Aucun problème disponible', -1);
   }
 }
+
+const DEF_ANGLES = ['defensiveMove', 'quietMove', 'equality'];
+// Problèmes où il faut d'abord se défendre ou trouver un coup calme.
+const DEFENSIVE = new Set(['defensiveMove', 'equality', 'quietMove', 'zugzwang']);
+export const isDefensive = (p) => (p.themes || []).some((t) => DEFENSIVE.has(t));
 
 // Noms des thèmes Lichess en français.
 const THEMES = {

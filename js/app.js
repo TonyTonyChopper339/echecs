@@ -301,6 +301,7 @@ function openProfile(id) {
   renderHeader();
   renderRecent();
   renderDaily();
+  renderFree();
   const code = pendingCode || codeFromHash();
   pendingCode = null;
   if (code) {
@@ -380,6 +381,58 @@ function resultIcon(res) {
   return res === 'win' ? ICON.check : res === 'help' ? ICON.bulb : ICON.cross;
 }
 const RES_LABEL = { win: 'Réussi', loss: 'Raté', help: 'Avec indice' };
+
+// --- Mode libre : on choisit le classement des problèmes ---
+function renderFree() {
+  if (!me) return;
+  const f = me.free;
+  document.querySelectorAll('#free-seg button').forEach((b) => b.classList.toggle('on', (b.dataset.free === '1') === f.on));
+  $('#free-row').hidden = !f.on;
+  $('#free-elo').value = f.elo;
+  $('#free-elo-val').textContent = f.elo;
+  $('#free-score').innerHTML = f.ok + f.ko
+    ? `<span class="ok">✓ ${f.ok}</span> <span class="ko">✗ ${f.ko}</span> <button type="button" class="link-btn" id="free-reset" title="Remettre la série à zéro">↺</button>`
+    : '<span class="muted">Sans effet sur ton classement</span>';
+  document.body.classList.toggle('free-mode', f.on);
+}
+
+function setFree(on) {
+  if (!me || me.free.on === on) return;
+  // Le problème classé en cours reste en attente (me.pending) : on le
+  // retrouvera en revenant en mode classé, sans pénalité.
+  me.free.on = on;
+  if (on && me.free.ok + me.free.ko === 0 && !me.free.touched) me.free.elo = Math.max(store.FREE_MIN, Math.min(store.FREE_MAX, Math.round(me.rating / 50) * 50));
+  save();
+  renderFree();
+  if (game.state !== 'analysis' && game.state !== 'loading') game.next();
+}
+
+document.querySelectorAll('#free-seg button').forEach((b) => b.addEventListener('click', () => setFree(b.dataset.free === '1')));
+let freeTimer = 0;
+$('#free-elo').addEventListener('input', (e) => {
+  $('#free-elo-val').textContent = e.target.value;
+  clearTimeout(freeTimer);
+  freeTimer = setTimeout(() => {
+    if (!me || +e.target.value === me.free.elo) return;
+    me.free.elo = +e.target.value;
+    me.free.touched = true;
+    save();
+    // Nouveau problème au nouveau niveau (changer de niveau ne compte pas comme raté).
+    if (game.state !== 'analysis' && game.state !== 'loading') game.next();
+  }, 450);
+});
+document.querySelectorAll('.free-step').forEach((b) => b.addEventListener('click', () => {
+  const r = $('#free-elo');
+  r.value = Math.max(store.FREE_MIN, Math.min(store.FREE_MAX, +r.value + +b.dataset.step));
+  r.dispatchEvent(new Event('input'));
+}));
+$('#free-score').addEventListener('click', (e) => {
+  if (!e.target.closest('#free-reset')) return;
+  me.free.ok = 0;
+  me.free.ko = 0;
+  save();
+  renderFree();
+});
 
 function renderRecent() {
   const items = me.history.slice(0, 14);
@@ -484,6 +537,7 @@ function openSettings() {
     </div>
     <label class="toggle"><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}><span>Sons</span></label>
     <label class="toggle"><input type="checkbox" id="set-auto" ${s.autoNext ? 'checked' : ''}><span>Passer au problème suivant automatiquement après une réussite</span></label>
+    <label class="toggle"><input type="checkbox" id="set-def" ${s.defensive ? 'checked' : ''}><span>Plus de problèmes défensifs <small class="muted">(environ 1 sur 3 : se défendre, coup calme, égaliser)</small></span></label>
     <div class="field">
       <span>Son des pièces <small class="muted">(clique pour écouter)</small></span>
       <div class="sound-grid">${SOUND_SETS.map((x) => `<button type="button" class="sound-pick ${x.key === s.soundSet ? 'on' : ''}" data-snd="${x.key}">
@@ -534,6 +588,7 @@ function openSettings() {
   const el = m.el;
   $('#set-sound', el).addEventListener('change', (e) => { s.sound = e.target.checked; save(); applySettings(); });
   $('#set-auto', el).addEventListener('change', (e) => { s.autoNext = e.target.checked; save(); });
+  $('#set-def', el).addEventListener('change', (e) => { s.defensive = e.target.checked; save(); });
   $('.theme-grid', el).addEventListener('click', (e) => {
     const b = e.target.closest('.theme-pick');
     if (!b) return;
@@ -752,7 +807,7 @@ const game = {
     board.setPremovable(null);
     board.setHints([]);
     // Problème commencé avant un rechargement de la page : on le reprend.
-    if (me.pending && attempt === 0) {
+    if (me.pending && attempt === 0 && !me.free.on) {
       if (this.load(me.pending)) return;
       me.pending = null;
       save();
@@ -760,7 +815,7 @@ const game = {
     const slow = setTimeout(() => tok === this.token && this.overlay('<div class="spinner"></div><p>Chargement d\'un problème…</p>'), 250);
     let p;
     try {
-      p = await source.next(me);
+      p = await source.next(me, { target: me.free.on ? me.free.elo : undefined, defensive: me.settings.defensive });
     } catch (e) {
       clearTimeout(slow);
       if (tok === this.token) this.showError(e);
@@ -796,9 +851,12 @@ const game = {
     this.hintLevel = 0;
     this.practice = practice;
     this.recorded = practice;
+    this.free = !practice && me.free.on;
     this.color = chess.turn() === 'w' ? 'b' : 'w'; // le joueur répond au dernier coup de la partie
     if (!practice) {
       if (!me.seen.includes(p.id)) me.seen.push(p.id);
+    }
+    if (!practice && !this.free) {
       // Gardé jusqu'à la fin du problème : recharger la page ne permet pas de le passer.
       me.pending = {
         id: p.id, rating: p.rating, themes: p.themes || [], solution: p.solution,
@@ -832,7 +890,7 @@ const game = {
       this.enable();
       this.updateButtons();
     }, 250);
-    source.prefetch(me);
+    source.prefetch(me, me.free.on ? me.free.elo : me.rating);
     return true;
   },
 
@@ -1228,7 +1286,7 @@ const game = {
   solved() {
     this.state = 'done';
     this.rememberDone();
-    if (this.failed && !this.practice) {
+    if (this.failed && !this.practice && !this.free) {
       me.stats.comebacks++;
       progress({ type: 'misc' });
     }
@@ -1239,6 +1297,12 @@ const game = {
     if (this.practice) {
       sfx.play('win');
       this.feedback('win', 'Bien joué ! (entraînement : pas de points en jeu)');
+    } else if (this.free && res === 'win') {
+      if (!(me.settings.sound && Cheer.cheer(me.settings.cheer))) sfx.play('win');
+      this.feedback('win', `${pick(['Bravo !', 'Superbe !', 'Bien joué !', 'Magnifique !'])} <span class="muted">(mode libre)</span>`);
+    } else if (this.free) {
+      sfx.play('good');
+      this.feedback('neutral', 'Résolu ! Compté comme raté dans ta série libre.');
     } else if (res === 'win') {
       const s = me.settings;
       const kind = cheerKind(s, { streak: me.streak, gap: this.puzzle.rating - (me.rating - this.lastDelta) });
@@ -1262,6 +1326,16 @@ const game = {
 
   record(res) {
     const p = this.puzzle;
+    if (this.free) {
+      // Mode libre : rien ne change au classement, on compte juste la série.
+      if (res === 'win') me.free.ok++;
+      else me.free.ko++;
+      this.recorded = true;
+      this.lastDelta = 0;
+      save();
+      renderFree();
+      return;
+    }
     const before = me.rating;
     let d = 0;
     if (res === 'win') d = R.delta(me.rating, p.rating, 1, me.games);
@@ -1383,7 +1457,9 @@ const game = {
     $('#puzzle-meta').innerHTML = done
       ? `<div class="meta-row"><span>Problème classé <b>${p.rating}</b></span><a href="https://lichess.org/training/${esc(p.id)}" target="_blank" rel="noopener">Voir sur Lichess ${ICON.ext}</a></div>
          ${themes.length ? `<div class="tags">${themes.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : ''}`
-      : `<div class="meta-row"><span>Difficulté : <b>${feel}</b></span><span class="muted">Problème n° ${me.games + (this.recorded ? 0 : 1)}</span></div>`;
+      : this.free
+        ? `<div class="meta-row"><span>Mode libre : <b>${me.free.elo}</b> environ</span><span class="muted">Sans effet sur ton classement</span></div>`
+        : `<div class="meta-row"><span>Difficulté : <b>${feel}</b></span><span class="muted">Problème n° ${me.games + (this.recorded ? 0 : 1)}</span></div>`;
   },
 
   feedback(kind, html) {

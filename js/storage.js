@@ -107,15 +107,27 @@ export function normalizeProfile(p) {
         : p.settings?.cmaxV === 1 || p.settings.cheerMax !== 10 ? p.settings.cheerMax : 5,
       cmaxV: 1,
       cheerExcluded: Array.isArray(p.settings?.cheerExcluded) ? p.settings.cheerExcluded.filter((x) => typeof x === 'string').slice(0, 200) : [],
+      // Plus de problèmes défensifs (coup de défense, coup calme…) : désactivé par défaut.
+      defensive: p.settings?.defensive === true,
       onlineTc: ['1+0', '2+1', '3+0', '3+2', '5+0', '10+0', '15+10', 'none'].includes(p.settings?.onlineTc) ? p.settings.onlineTc : '5+0',
       onlineColor: ['w', 'b', 'r'].includes(p.settings?.onlineColor) ? p.settings.onlineColor : 'r',
     },
+    // Mode libre : problèmes au classement choisi, sans effet sur le classement.
+    free: normalizeFree(p.free),
     trophies: p.trophies && typeof p.trophies === 'object' ? p.trophies : {},
     daily: p.daily && typeof p.daily === 'object' ? p.daily : null,
     stats: normalizeStats(p.stats),
     online: normalizeOnline(p.online),
   };
 }
+
+function normalizeFree(f) {
+  const n = (v, def) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : def);
+  const elo = Number.isFinite(f?.elo) ? Math.max(FREE_MIN, Math.min(FREE_MAX, Math.round(f.elo / 50) * 50)) : 1500;
+  return { on: f?.on === true, elo, ok: n(f?.ok, 0), ko: n(f?.ko, 0), touched: f?.touched === true };
+}
+export const FREE_MIN = 600;
+export const FREE_MAX = 3000;
 
 // Célébrations (les anciens sons synthétisés sont remplacés par des enregistrements).
 function normCheer(v) {
