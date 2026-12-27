@@ -388,6 +388,8 @@ function renderFree() {
   const f = me.free;
   document.querySelectorAll('#free-seg button').forEach((b) => b.classList.toggle('on', (b.dataset.free === '1') === f.on));
   $('#free-row').hidden = !f.on;
+  // Le score libre (et « sans effet sur ton classement ») ne concerne que le mode libre.
+  $('#free-score').hidden = !f.on;
   $('#free-elo').value = f.elo;
   $('#free-elo-val').textContent = f.elo;
   $('#free-score').innerHTML = f.ok + f.ko
