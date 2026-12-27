@@ -101,7 +101,11 @@ export function normalizeProfile(p) {
         : p.settings?.cvolV === 2 && vol(p.settings.cheerVolume, 25) !== 25 ? vol(p.settings.cheerVolume, 35)
         : 35,
       cvolV: 3,
-      cheerMax: [2, 3, 5, 7, 10].includes(p.settings?.cheerMax) ? p.settings.cheerMax : 10,
+      // Durée des célébrations : 5 s par défaut. Les profils restés sur l'ancien
+      // défaut (10 s) y passent une fois ; une autre durée choisie est gardée.
+      cheerMax: !([2, 3, 5, 7, 10].includes(p.settings?.cheerMax)) ? 5
+        : p.settings?.cmaxV === 1 || p.settings.cheerMax !== 10 ? p.settings.cheerMax : 5,
+      cmaxV: 1,
       cheerExcluded: Array.isArray(p.settings?.cheerExcluded) ? p.settings.cheerExcluded.filter((x) => typeof x === 'string').slice(0, 200) : [],
       onlineTc: ['1+0', '2+1', '3+0', '3+2', '5+0', '10+0', '15+10', 'none'].includes(p.settings?.onlineTc) ? p.settings.onlineTc : '5+0',
       onlineColor: ['w', 'b', 'r'].includes(p.settings?.onlineColor) ? p.settings.onlineColor : 'r',

@@ -49,7 +49,7 @@ export function setCheerVolume(v) {
 const cache = {}; // clé -> AudioBuffer (ou promesse)
 let playing = null; // une seule célébration à la fois
 const MAX_SECONDS = 10;
-let maxSeconds = MAX_SECONDS; // réglable : durée maximale d'une célébration
+let maxSeconds = 5; // réglable : durée maximale d'une célébration (10 s au plus)
 export function setCheerMax(sec) {
   maxSeconds = Math.max(1, Math.min(MAX_SECONDS, Number(sec) || MAX_SECONDS));
 }
