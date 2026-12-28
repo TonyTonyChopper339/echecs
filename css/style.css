@@ -585,7 +585,9 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .an-mv:hover { background: rgba(111,168,245,.25); color: var(--text); }
 .an-mv[data-k="0"] { color: var(--text); font-weight: 700; }
 .an-line:first-child .an-mv[data-k="0"] { color: #8fbcff; }
-.an-msg { color: var(--muted); font-size: 14px; padding: 6px 2px; }
+/* Place des 3 lignes réservée dès le début (message, mat…) : rien ne saute. */
+.an-lines { min-height: 125px; }
+.an-msg { color: var(--muted); font-size: 14px; padding: 10px 12px; }
 .an-help { margin: 10px 0 0; }
 
 .trophy-cat { display: flex; justify-content: space-between; margin: 20px 0 10px; }
