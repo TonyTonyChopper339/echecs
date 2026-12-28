@@ -2310,11 +2310,21 @@ $('#an-lines').addEventListener('click', (e) => {
   const mv = e.target.closest('.an-mv');
   if (b) game.playLine(b.dataset.i, mv ? mv.dataset.k : 0);
 });
-// Les flèches sont sous l'échiquier : visibles seulement avec le panneau des problèmes
-// (pas en sprint ni pendant une partie en ligne).
-const syncNav = () => { $('#nav-moves').hidden = $('#panel-train').hidden; };
-new MutationObserver(syncNav).observe($('#panel-train'), { attributes: true, attributeFilter: ['hidden'] });
-syncNav();
+// Flèches : en bas du panneau sur ordi (alignées sur le bas de l'échiquier),
+// sous l'échiquier sur téléphone. Jamais en sprint ni pendant une partie en ligne.
+const narrow = matchMedia('(max-width: 900px)');
+const placeNav = () => {
+  const nav = $('#nav-moves');
+  const home = narrow.matches ? $('.board-col') : $('#panel-main');
+  if (nav.parentElement !== home) home.appendChild(nav);
+  nav.hidden = $('#panel-train').hidden;
+};
+narrow.addEventListener('change', placeNav);
+new MutationObserver(placeNav).observe($('#panel-train'), { attributes: true, attributeFilter: ['hidden'] });
+new ResizeObserver(() => {
+  $('.train').style.setProperty('--board-h', Math.round($('.board-row').getBoundingClientRect().height) + 'px');
+}).observe($('.board-row'));
+placeNav();
 $('#nav-moves').addEventListener('click', (e) => {
   const b = e.target.closest('[data-nav]');
   if (b) game.nav(b.dataset.nav);
