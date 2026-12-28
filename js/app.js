@@ -960,6 +960,7 @@ const game = {
     this.aIdx = src.idx;
     $('#analysis').hidden = false;
     applyAnExpand();
+    keepAnHeight(true);
     $('#evalbar').hidden = false;
     $('#evalbar').classList.toggle('flip', board.orientation === 'black');
     $('#an-lines').innerHTML = '<div class="an-msg">Chargement de Stockfish…</div>';
@@ -1077,6 +1078,7 @@ const game = {
         return `<div class="an-line" data-i="${i}" title="Clique sur un coup pour jouer la suite jusqu'à lui"><span class="an-eval ${neg ? 'neg' : ''}">${formatEval(l)}</span><span class="an-pv">${moves}</span></div>`;
       })
       .join('');
+    keepAnHeight();
     this.setEvalBar(lines[0]);
     board.setAutoShapes(
       lines.map((l, i) => ({
@@ -2277,8 +2279,19 @@ $('#btn-next').addEventListener('click', () => game.skipOrNext());
 $('#btn-retry').addEventListener('click', () => game.retry());
 $('#btn-analyse').addEventListener('click', () => game.openAnalysis());
 $('#an-close').addEventListener('click', () => game.closeAnalysis());
+// La zone des lignes ne rétrécit jamais pendant une analyse (moins de lignes,
+// mat, lignes plus courtes) : sinon tout ce qui est dessous, dont les flèches,
+// bougerait d'un coup à l'autre.
+function keepAnHeight(reset) {
+  const el = $('#an-lines');
+  if (reset) { el.style.minHeight = ''; return; }
+  const h = el.offsetHeight;
+  if (h > parseFloat(el.style.minHeight || 0)) el.style.minHeight = h + 'px';
+}
+
 function applyAnExpand() {
   const on = !!me?.settings.anExpand;
+  keepAnHeight(true);
   $('#an-lines').classList.toggle('expanded', on);
   const b = $('#an-expand');
   b.setAttribute('aria-expanded', on);
