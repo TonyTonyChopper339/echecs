@@ -1077,7 +1077,7 @@ const game = {
           .join(' ');
         return `<div class="an-line" data-i="${i}" title="Clique sur un coup pour jouer la suite jusqu'à lui"><span class="an-eval ${neg ? 'neg' : ''}">${formatEval(l)}</span><span class="an-pv">${moves}</span></div>`;
       })
-      .join('');
+      .join('') + '<div class="an-line an-empty"></div>'.repeat(Math.max(0, 3 - lines.length));
     keepAnHeight();
     this.setEvalBar(lines[0]);
     board.setAutoShapes(
@@ -2306,10 +2306,15 @@ $('#an-expand').addEventListener('click', () => {
   if (game.state === 'analysis' && h && game.anLines) game.renderAnalysis(h.fen, game.anLines, game.anDepth);
 });
 $('#an-lines').addEventListener('click', (e) => {
-  const b = e.target.closest('.an-line');
+  const b = e.target.closest('.an-line:not(.an-empty)');
   const mv = e.target.closest('.an-mv');
   if (b) game.playLine(b.dataset.i, mv ? mv.dataset.k : 0);
 });
+// Les flèches sont sous l'échiquier : visibles seulement avec le panneau des problèmes
+// (pas en sprint ni pendant une partie en ligne).
+const syncNav = () => { $('#nav-moves').hidden = $('#panel-train').hidden; };
+new MutationObserver(syncNav).observe($('#panel-train'), { attributes: true, attributeFilter: ['hidden'] });
+syncNav();
 $('#nav-moves').addEventListener('click', (e) => {
   const b = e.target.closest('[data-nav]');
   if (b) game.nav(b.dataset.nav);
