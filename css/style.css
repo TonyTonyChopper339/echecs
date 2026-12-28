@@ -161,7 +161,8 @@ h1, h2, h3 { line-height: 1.2; margin: 0; }
   display: flex; justify-content: center; align-items: flex-start; gap: 22px;
   padding: 16px 16px 28px; max-width: 1180px; margin: 0 auto;
 }
-.board-col { flex: none; width: min(calc(100vh - var(--topbar) - var(--modebar) - 40px), calc(100vw - 32px - 360px - 22px), 760px); min-width: 300px; }
+/* La colonne contient la barre d'éval (place toujours réservée) + l'échiquier, puis les flèches. */
+.board-col { flex: none; width: min(calc(100vh - var(--topbar) - var(--modebar) - 60px), calc(100vw - 32px - 360px - 22px), 786px); min-width: 300px; }
 .board-wrap { position: relative; }
 .panel { width: 360px; flex: none; display: flex; flex-direction: column; gap: 14px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
@@ -554,8 +555,14 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .nav-moves.viewing button#nav-last { border-color: var(--accent); color: var(--accent-2); }
 
 /* --- Analyse Stockfish --- */
-.board-col { display: flex; gap: 8px; align-items: stretch; }
+.board-col { display: flex; flex-direction: column; gap: 8px; }
+.board-row { display: flex; gap: 8px; align-items: stretch; }
 .board-wrap { flex: 1; min-width: 0; }
+/* La barre d'éval garde sa place hors analyse : l'échiquier ne change pas de taille. */
+.board-row .evalbar[hidden] { display: block !important; visibility: hidden; }
+/* Flèches sous l'échiquier : toujours au même endroit, quoi qu'il y ait à côté. */
+.board-col > .nav-moves { margin: 0; padding: 0; border: 0; margin-left: 26px; }
+.board-col > .nav-moves[hidden] { display: none; }
 .evalbar { position: relative; width: 18px; flex: none; border-radius: 5px; overflow: hidden; background: #3b3936; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
 .eb-white { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f2f2f2; transition: height .45s cubic-bezier(.2,.8,.2,1); }
 .evalbar.flip .eb-white { bottom: auto; top: 0; }
@@ -587,6 +594,7 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .an-line:first-child .an-mv[data-k="0"] { color: #8fbcff; }
 /* Place des 3 lignes réservée dès le début (message, mat…) : rien ne saute. */
 .an-lines { min-height: 125px; }
+.an-line.an-empty { cursor: default; background: none !important; }
 .an-msg { color: var(--muted); font-size: 14px; padding: 10px 12px; }
 .an-help { margin: 10px 0 0; }
 
@@ -752,10 +760,10 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .battle-hud .timer { font-size: 46px; }
 
 /* Analyse d'une partie en ligne : on ne garde que l'analyse et les flèches */
-.panel.external .status-card > :not(.nav-moves),
+.panel.external .status-card,
+.panel.external .free-card,
 .panel.external .recent-card,
 .panel.external .daily-card { display: none !important; }
-.panel.external .nav-moves { margin-top: 0; padding-top: 0; border-top: 0; }
 
 /* Barre des modes : 5 onglets. Sur petit écran, seul l'onglet actif garde son nom. */
 @media (max-width: 620px) {
@@ -839,3 +847,11 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .free-score .ok { color: var(--good, #81b64c); font-weight: 700; }
 .free-score .ko { color: var(--bad, #e05c4f); font-weight: 700; }
 .free-score .link-btn { margin-left: auto; }
+
+@media (max-width: 600px) {
+  .board-row { gap: 4px; }
+  .evalbar { width: 10px; }
+  .eb-text { display: none; }
+  .board-col > .nav-moves { margin-left: 14px; }
+  .board-col { gap: 6px; }
+}
