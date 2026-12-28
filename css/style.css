@@ -162,7 +162,7 @@ h1, h2, h3 { line-height: 1.2; margin: 0; }
   padding: 16px 16px 28px; max-width: 1180px; margin: 0 auto;
 }
 /* La colonne contient la barre d'éval (place toujours réservée) + l'échiquier, puis les flèches. */
-.board-col { flex: none; width: min(calc(100vh - var(--topbar) - var(--modebar) - 60px), calc(100vw - 32px - 360px - 22px), 786px); min-width: 300px; }
+.board-col { flex: none; width: min(calc(100vh - var(--topbar) - var(--modebar) - 14px), calc(100vw - 32px - 360px - 22px), 786px); min-width: 300px; }
 .board-wrap { position: relative; }
 .panel { width: 360px; flex: none; display: flex; flex-direction: column; gap: 14px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
@@ -560,7 +560,15 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .board-wrap { flex: 1; min-width: 0; }
 /* La barre d'éval garde sa place hors analyse : l'échiquier ne change pas de taille. */
 .board-row .evalbar[hidden] { display: block !important; visibility: hidden; }
-/* Flèches sous l'échiquier : toujours au même endroit, quoi qu'il y ait à côté. */
+/* Flèches : sur ordi, en bas du panneau, alignées sur le bas de l'échiquier
+   (le bloc fait au moins la hauteur de l'échiquier) ; elles ne bougent donc pas
+   quand l'analyse s'ouvre. Sur téléphone, sous l'échiquier. */
+.panel-main { display: flex; flex-direction: column; gap: 14px; min-height: var(--board-h, 0px); }
+.panel-main > .nav-moves {
+  margin-top: auto; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.panel-main > .nav-moves button { height: 44px; background: var(--surface-2); border-color: #3a3f4b; }
+.panel-main > .nav-moves button:not(:disabled) { color: #fff; }
 .board-col > .nav-moves { margin: 0; padding: 0; border: 0; margin-left: 26px; }
 .board-col > .nav-moves[hidden] { display: none; }
 .evalbar { position: relative; width: 18px; flex: none; border-radius: 5px; overflow: hidden; background: #3b3936; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
@@ -848,6 +856,7 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
 .free-score .ko { color: var(--bad, #e05c4f); font-weight: 700; }
 .free-score .link-btn { margin-left: auto; }
 
+@media (max-width: 900px) { .panel-main { min-height: 0; } }
 @media (max-width: 600px) {
   .board-row { gap: 4px; }
   .evalbar { width: 10px; }
@@ -855,3 +864,16 @@ html.cb-grabbing, html.cb-grabbing * { cursor: grabbing !important; }
   .board-col > .nav-moves { margin-left: 14px; }
   .board-col { gap: 6px; }
 }
+/* Pendant l'analyse, la carte Classé/Libre se retire (place pour les lignes,
+   les flèches restent en bas sans bouger). */
+.panel-main:has(#analysis:not([hidden])) .free-card { display: none; }
+/* Écrans peu hauts : pendant l'analyse, on retire l'aide et le message du
+   problème pour que tout tienne à côté de l'échiquier. */
+@media (min-width: 901px) and (max-height: 860px) {
+  .panel-main:has(#analysis:not([hidden])) .an-help,
+  .panel-main:has(#analysis:not([hidden])) #feedback { display: none; }
+}
+/* En-tête d'analyse : « Quitter » ne déborde plus de la carte. */
+.analysis-card .card-head { gap: 8px; }
+.analysis-card .card-head h3 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.analysis-card .an-tools { flex: none; }
