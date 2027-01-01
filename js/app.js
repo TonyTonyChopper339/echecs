@@ -443,7 +443,33 @@ function renderRecent() {
         .map((h) => `<a class="chip ${h.res}" href="https://lichess.org/training/${esc(h.id)}" target="_blank" rel="noopener" title="${RES_LABEL[h.res]} · problème classé ${h.r}${h.d ? ` · ${h.d > 0 ? '+' : ''}${h.d} points` : ''}">${resultIcon(h.res)}</a>`)
         .join('')
     : `<p class="empty">Tes résultats apparaîtront ici.</p>`;
+  fitRecent();
 }
+
+// « Derniers problèmes » est au-dessus des flèches, dans un bloc de la hauteur de
+// l'échiquier : s'il n'y a pas la place, on enlève des rangées entières de
+// résultats (et au besoin la carte) plutôt que de pousser les flèches.
+function fitRecent() {
+  const main = $('#panel-main');
+  const card = main.querySelector('.recent-card');
+  const list = $('#recent');
+  if (!card) return;
+  list.style.maxHeight = '';
+  card.style.display = '';
+  if (main.scrollHeight <= main.clientHeight + 1) return;
+  const chips = [...list.querySelectorAll('.chip')];
+  const tops = [...new Set(chips.map((c) => c.offsetTop))].sort((a, b) => a - b);
+  if (tops.length > 1) {
+    const rowH = chips[0].offsetHeight;
+    const gap = tops[1] - tops[0] - rowH;
+    for (let n = tops.length - 1; n >= 1; n--) {
+      list.style.maxHeight = n * rowH + (n - 1) * gap + 'px';
+      if (main.scrollHeight <= main.clientHeight + 1) return;
+    }
+  }
+  card.style.display = 'none';
+}
+const fitObs = new ResizeObserver(() => fitRecent());
 
 function ratingChart(points) {
   const W = 560, H = 170, P = 38;
@@ -2323,7 +2349,9 @@ narrow.addEventListener('change', placeNav);
 new MutationObserver(placeNav).observe($('#panel-train'), { attributes: true, attributeFilter: ['hidden'] });
 new ResizeObserver(() => {
   $('.train').style.setProperty('--board-h', Math.round($('.board-row').getBoundingClientRect().height) + 'px');
+  fitRecent();
 }).observe($('.board-row'));
+for (const el of ['.panel-main > .free-card', '.panel-main > .status-card', '#analysis']) fitObs.observe($(el));
 placeNav();
 $('#nav-moves').addEventListener('click', (e) => {
   const b = e.target.closest('[data-nav]');
